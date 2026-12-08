@@ -850,7 +850,7 @@ function monthGrid(list,options={}){
  const lastWeekEnd=options.weekOnly?datePlus(firstWeekStart,6):datePlus(monthEnd,6-new Date(Date.UTC(y,m-1,new Date(Date.UTC(y,m,0)).getUTCDate())).getUTCDay());
  const allowed=list.filter(b=>b.id&&/^\d{4}-\d{2}-\d{2}$/.test(b.startDate||"")&&/^\d{4}-\d{2}-\d{2}$/.test(b.endDate||"")&&b.startDate<=b.endDate&&b.startDate<=lastWeekEnd&&b.endDate>=firstWeekStart&&(options.showCanceled||b.status!=="취소"));
  const startOnly=options.startOnly===true;
- const maxVisible=options.connected?(options.weekOnly?7:4):(options.compact?3:(options.weekOnly?7:5));
+ const maxVisible=options.connected?(startOnly?(options.weekOnly?10:6):(options.weekOnly?7:4)):(options.compact?3:(options.weekOnly?7:5));
  const today=todayLocal();
  const fallback=options.weekOnly?(today>=firstWeekStart&&today<=lastWeekEnd?today:firstWeekStart):(today.slice(0,7)===shownMonth()?today:monthStart);
  const requested=state.calendarSelectedDate||fallback;
@@ -908,7 +908,7 @@ function monthGrid(list,options={}){
   const weekId=weekStart;
   const expanded=!!state.expandedCalendarWeeks[weekId],visible=expanded?laneEnds.length:Math.min(maxVisible,laneEnds.length);
   const hasMore=laneEnds.length>maxVisible,footer=startOnly?(hasMore?36:14):(hasMore?28:8);
-  const height=options.connected?((startOnly?42:36)+Math.max(visible,1)*(startOnly?58:40)+footer):(options.compact?38:44)+Math.max(visible,1)*(options.compact?34:42)+(options.compact?27:34);
+  const height=options.connected?((startOnly?42:36)+Math.max(visible,1)*(startOnly?72:40)+footer):(options.compact?38:44)+Math.max(visible,1)*(options.compact?34:42)+(options.compact?27:34);
   const dayCells=Array.from({length:7},(_,day)=>{
    const date=datePlus(weekStart,day),inMonth=date.slice(0,7)===shownMonth();
    const count=allowed.filter(b=>startOnly?b.startDate===date:b.startDate<=date&&b.endDate>=date).length;
@@ -1054,7 +1054,7 @@ function dashboard(){
  const requestedDate=state.calendarSelectedDate||fallbackDate;
  const selectedDate=state.calendarMode==="week" && (requestedDate<week||requestedDate>datePlus(week,6)) ? fallbackDate :
   state.calendarMode==="month" && requestedDate.slice(0,7)!==month ? fallbackDate : requestedDate;
- const selectedBuys=valid.filter(b=>b.startDate<=selectedDate&&b.endDate>=selectedDate)
+ const selectedBuys=valid.filter(b=>b.startDate===selectedDate)
   .sort((a,b)=>Number(b.startDate===selectedDate)-Number(a.startDate===selectedDate)||a.startDate.localeCompare(b.startDate)||String(a.sellerName||"").localeCompare(String(b.sellerName||""),"ko-KR"));
  const selectedRows=selectedBuys.map(b=>{
   const label=b.startDate===selectedDate?(selectedDate===today?"오늘 오픈":"오픈"):b.endDate===selectedDate?"종료":scheduleStatus(b);
@@ -1066,15 +1066,15 @@ function dashboard(){
  }).join("");
  const datePanel='<div class="flow-date-panel">'
   +'<div class="flow-date-header"><div><strong>'+h(calendarDateLabel(selectedDate))+'</strong>'
-  +'<span>해당 날짜 공구 '+selectedBuys.length+'건</span></div>'
+  +'<span>해당 날짜 오픈 '+selectedBuys.length+'건</span></div>'
   +'<button type="button" class="flow-date-add" data-calendar-add="'+h(selectedDate)+'">공구 등록</button></div>'
-  +'<div class="flow-date-list dashboard-date-scroll" data-work-scroll-key="date-'+h(selectedDate)+'" tabindex="0" role="region" aria-label="선택 날짜 공구 목록">'+(selectedRows||'<p class="flow-date-empty">선택한 날짜에 등록된 공구가 없습니다.</p>')+'</div>'
+  +'<div class="flow-date-list dashboard-date-scroll" data-work-scroll-key="date-'+h(selectedDate)+'" tabindex="0" role="region" aria-label="선택 날짜 공구 목록">'+(selectedRows||'<p class="flow-date-empty">선택한 날짜에 시작하는 공구가 없습니다.</p>')+'</div>'
   +""
   +'</div>';
  const showDate=state.dashboardPanelMode==="date";
  const sideTabs='<div class="flow-side-tabs" role="group" aria-label="대시보드 오른쪽 보기">'
   +'<button type="button" data-dashboard-side="tasks" aria-pressed="'+(!showDate)+'" class="'+(!showDate?'selected':'')+'">오늘 업무 <span>'+tasks.length+'</span></button>'
-  +'<button type="button" data-dashboard-side="date" aria-pressed="'+showDate+'" class="'+(showDate?'selected':'')+'">선택 날짜 <span>'+selectedBuys.length+'</span></button>'
+  +'<button type="button" data-dashboard-side="date" aria-pressed="'+showDate+'" class="'+(showDate?'selected':'')+'">선택일 오픈 <span>'+selectedBuys.length+'</span></button>'
   +'</div>';
  const recent=state.activities.slice(0,3).map(a=>'<div class="activity-row"><div><strong>'+h(a.sellerName||"셀러 미확인")+'</strong><p>'+h(a.type||"활동")+' · '+h(a.memo||"")+'</p></div><small>'+h(dt(a.createdAt))+'</small></div>').join("");
  const activity='<section class="ops-major-section ops-major-activity">'
