@@ -2,7 +2,7 @@ import { firebaseConfig, firebaseConfigured } from "./firebase-config.js";
 import { productCanonicalName, productDisplayAliases, sellerIdentity, instagramIdentity } from "./normalization.js?v=20261117-auto-family-3";
 import { mountSeedImporter } from "./import-seed-ui.js?v=20261125-phase1-1";
 import { mountBackupExport } from "./backup-export.js?v=20261125-phase1-1";
-import { PREP_STEPS,prepProgress,prepAlerts,prepDueLabel } from "./preflight-utils.js?v=20261124-p3-1";
+import { PREP_STEPS,prepChecks,prepProgress,prepAlerts,prepDueLabel } from "./preflight-utils.js?v=20261208-d7";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import { getFirestore, collection, addDoc, updateDoc, doc, getDoc, onSnapshot, query, orderBy, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
@@ -316,7 +316,7 @@ function preflightModal(buyId){
  const buy=state.buys.find(item=>item.id===buyId);
  if(!buy)return notify("해당 공구 기록을 찾지 못했습니다.");
  if(buy.status==="취소")return notify("취소된 공구는 준비 체크를 수정할 수 없습니다.");
- const pre=buy.readiness||{},oldChecks=pre.checks||{},today=todayLocal();
+ const pre=buy.readiness||{},oldChecks=prepChecks(buy),today=todayLocal();
  const ownerPool=new Map((state.staffUsers||[]).map(user=>[user.uid,user.name||user.uid]));
  if(state.user?.uid&&!ownerPool.has(state.user.uid))ownerPool.set(state.user.uid,state.staff?.name||"현재 사용자");
  if(pre.ownerUid&&!ownerPool.has(pre.ownerUid))ownerPool.set(pre.ownerUid,pre.ownerName||"이전 담당자");
@@ -352,7 +352,7 @@ function preflightModal(buyId){
  openModal("공구 오픈 준비",fields,async formData=>{
   const latest=state.buys.find(item=>item.id===buyId);
   if(!latest)throw Error("공구 기록을 찾을 수 없습니다.");
-  const previous=latest.readiness||{},previousChecks=previous.checks||{},nextChecks={...previousChecks};
+  const previous=latest.readiness||{},previousChecks=prepChecks(latest),nextChecks={...previousChecks};
   const ownerUid=String(formData.prepOwner||"");
   const ownerName=ownerUid?(ownerPool.get(ownerUid)||previous.ownerName||"담당자"):"";
   const changes=[];
@@ -912,7 +912,7 @@ function monthGrid(list,options={}){
    const date=datePlus(weekStart,day),inMonth=date.slice(0,7)===shownMonth();
    const count=allowed.filter(b=>b.startDate<=date&&b.endDate>=date).length;
    const selectDate=options.selectDates===true;
-   return '<button type="button" class="cal-bg-day cal-day-add '+(!inMonth?'cal-outside ':'')+(date===today?'cal-today ':'')+(date===selectedDate?'cal-selected':'')+'" '+(selectDate?'aria-pressed="'+(date===selectedDate)+'" ':'')+(date===today?'aria-current="date" ':'')+'style="grid-column:'+(day+1)+';grid-row:1 / -1" '+(selectDate?'data-calendar-date':'data-calendar-add')+'="'+h(date)+'" title="'+h(date)+(selectDate?' 공구 보기':' 공구 등록')+'" aria-label="'+h(date)+(selectDate?' 날짜 공구 보기':' 날짜에 공구 등록')+'"><span class="cal-date-head"><b>'+Number(date.slice(-2))+'</b>'+(count?'<small>'+count+'건</small>':'')+'</span></button>';
+   return '<button type="button" class="cal-bg-day cal-day-add '+(!inMonth?'cal-outside ':'')+(date===today?'cal-today ':'')+(date===selectedDate?'cal-selected ':'')+(day===0||/-(01-01|03-01|05-05|06-06|08-15|10-03|10-09|12-25)$/.test(date)?'cal-holiday ':'')+'" '+(selectDate?'aria-pressed="'+(date===selectedDate)+'" ':'')+(date===today?'aria-current="date" ':'')+'style="grid-column:'+(day+1)+';grid-row:1 / -1" '+(selectDate?'data-calendar-date':'data-calendar-add')+'="'+h(date)+'" title="'+h(date)+(selectDate?' 공구 등록':' 공구 등록')+'" aria-label="'+h(date)+(selectDate?' 날짜에 공구 등록':' 날짜에 공구 등록')+'"><span class="cal-date-head"><b>'+Number(date.slice(-2))+'</b>'+(count?'<small>'+count+'건</small>':'')+'</span></button>';
   }).join("");
   const bars=events.filter(e=>e.lane<visible).map(e=>{
    const startCol=daysBetween(weekStart,e.from)+1,span=daysBetween(e.from,e.to)+1;
@@ -922,7 +922,7 @@ function monthGrid(list,options={}){
    const progress=scheduleStatus(e);
    const progressClass=progress==="진행 중"?"cal-range-active":progress==="예정"?"cal-range-upcoming":progress==="취소"?"cal-range-canceled":"cal-range-completed";
    const openingToday=e.startDate===today&&progress!=="취소"&&progress!=="완료";
-   return '<button type="button" class="cal-range '+progressClass+' '+(openingToday?'cal-range-opening ':'')+(startOfEvent?'cal-range-start ':'cal-range-continue ')+(endOfEvent?'cal-range-end':'')+'" data-act="edit-buy" data-id="'+h(e.id)+'" style="grid-column:'+startCol+' / span '+span+';grid-row:'+(e.lane+2)+'" title="'+h(tip)+'" aria-label="'+h(tip+" · "+progress+(openingToday?" · 오늘 오픈":""))+'"><span class="cal-range-copy"><strong>'+h(sellerLabel)+'</strong><span>'+h(productLabel)+'</span></span></button>';
+   return '<button type="button" class="cal-range '+progressClass+' '+(openingToday?'cal-range-opening ':'')+(startOfEvent?'cal-range-start ':'cal-range-continue ')+(endOfEvent?'cal-range-end':'')+'" data-act="edit-buy" data-id="'+h(e.id)+'" style="grid-column:'+startCol+' / span '+span+';--start-cell:'+(100/span)+'%;grid-row:'+(e.lane+2)+'" title="'+h(tip)+'" aria-label="'+h(tip+" · "+progress+(openingToday?" · 오늘 오픈":""))+'"><span class="cal-range-copy"><strong>'+h(sellerLabel+' ('+Number(e.startDate.slice(5,7))+'/'+Number(e.startDate.slice(8))+'~'+(e.startDate.slice(0,7)===e.endDate.slice(0,7)?'':Number(e.endDate.slice(5,7))+'/')+Number(e.endDate.slice(8))+')')+'</strong><span>'+h(productLabel)+'</span></span></button>';
   }).join("");
   const hiddenCount=events.filter(e=>e.lane>=maxVisible).length;
   const more=hasMore?'<button type="button" class="cal-expand" style="grid-column:1 / -1;grid-row:'+(visible+2)+'" data-expand-week="'+weekId+'" aria-expanded="'+expanded+'">'+(expanded?'접기':'+'+hiddenCount+'건 더보기')+'</button>':'';
@@ -1031,11 +1031,11 @@ function dashboard(){
    +'<button type="button" class="prep-dashboard-open" data-prep-open="'+h(b.id)+'">준비 확인</button></div>';
  }).join("");
  const prepPanel='<section class="ops-major-section ops-major-prep">'
-  +'<div class="ops-major-head"><div><h2>오픈 준비 확인</h2><p>오픈 3일 전부터 구성표·홍보물·결제 링크 등의 준비 여부를 확인합니다.</p></div>'
+  +'<div class="ops-major-head"><div><h2>오픈 준비 확인</h2><p>오픈 7일 전부터 배너 전달과 결제 링크 전달 여부를 확인합니다.</p></div>'
   +'<span class="prep-dashboard-count">확인 필요 '+preparation.length+'건</span></div>'
   +(preparation.length?'<div class="prep-dashboard-list">'+prepRows+'</div>'
   +(preparation.length>8?'<p class="prep-dashboard-more">우선 확인할 8건을 표시합니다. 전체 일정은 공구 일정에서 확인할 수 있습니다.</p>':""):
-    '<p class="prep-dashboard-empty">현재 오픈 3일 이내에 준비 확인이 필요한 공구가 없습니다.</p>')
+    '<p class="prep-dashboard-empty">현재 오픈 7일 이내에 준비 확인이 필요한 공구가 없습니다.</p>')
   +'</section>';
  const calendar='<section class="ops-major-section ops-major-calendar">'
   +'<div class="ops-major-head"><div><h2>공구 캘린더</h2><p>공구 일정은 시작일부터 종료일까지 이어집니다.</p></div>'
@@ -2452,6 +2452,7 @@ function render(){
   state.calendarSelectedDate=date;
   if(state.page==="dashboard")state.dashboardPanelMode="date";
   render();
+  if(state.page==="dashboard")openBuyModalSafely(null,null,date);
  }));
  $("#page-body").querySelectorAll("[data-calendar-add]").forEach(el=>el.addEventListener("click",()=>{
   const date=el.dataset.calendarAdd;
