@@ -916,7 +916,7 @@ function monthGrid(list,options={}){
  const fallback=options.weekOnly?(today>=firstWeekStart&&today<=lastWeekEnd?today:firstWeekStart):(today.slice(0,7)===shownMonth()?today:monthStart);
  const requested=state.calendarSelectedDate||fallback;
  const selectedDate=options.selectDates&&state.dashboardPanelMode==="date"?
- (options.weekOnly?(requested>=firstWeekStart&&requested<=lastWeekEnd?requested:fallback):(requested.slice(0,7)===shownMonth()?requested:fallback)):null;
+  (requested>=firstWeekStart&&requested<=lastWeekEnd?requested:fallback):null;
  let previousLocalLanes=new Map();
  const weekCount=Math.round(daysBetween(firstWeekStart,lastWeekEnd)+1)/7;
  const weeks=[];
@@ -1113,8 +1113,10 @@ function dashboard(){
   ?(today>=week&&today<=datePlus(week,6)?today:week):
     (month===today.slice(0,7)?today:month+"-01");
  const requestedDate=state.calendarSelectedDate||fallbackDate;
- const selectedDate=state.calendarMode==="week" && (requestedDate<week||requestedDate>datePlus(week,6)) ? fallbackDate :
-  state.calendarMode==="month" && requestedDate.slice(0,7)!==month ? fallbackDate : requestedDate;
+ const monthEndDate=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10);
+ const visibleStart=state.calendarMode==="week"?week:datePlus(month+"-01",-new Date(month+"-01T00:00:00Z").getUTCDay());
+ const visibleEnd=state.calendarMode==="week"?datePlus(week,6):datePlus(monthEndDate,6-new Date(monthEndDate+"T00:00:00Z").getUTCDay());
+ const selectedDate=requestedDate>=visibleStart&&requestedDate<=visibleEnd?requestedDate:fallbackDate;
  const selectedBuys=valid.filter(b=>b.startDate===selectedDate)
   .sort((a,b)=>Number(b.startDate===selectedDate)-Number(a.startDate===selectedDate)||a.startDate.localeCompare(b.startDate)||String(a.sellerName||"").localeCompare(String(b.sellerName||""),"ko-KR"));
  const selectedRows=selectedBuys.map(b=>{
@@ -2508,7 +2510,6 @@ function render(){
  $("#page-body").querySelectorAll("[data-calendar-date]").forEach(el=>el.addEventListener("click",()=>{
   const date=el.dataset.calendarDate;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
-  if(state.calendarMode!=="week"&&date.slice(0,7)!==shownMonth())state.selectedMonth=date.slice(0,7);
   state.calendarSelectedDate=date;
   if(state.page==="dashboard")state.dashboardPanelMode="date";
   render();
