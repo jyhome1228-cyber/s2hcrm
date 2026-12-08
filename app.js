@@ -849,6 +849,7 @@ function monthGrid(list,options={}){
  const firstWeekStart=options.weekOnly?activeWeekStart():datePlus(monthStart,-new Date(Date.UTC(y,m-1,1)).getUTCDay());
  const lastWeekEnd=options.weekOnly?datePlus(firstWeekStart,6):datePlus(monthEnd,6-new Date(Date.UTC(y,m-1,new Date(Date.UTC(y,m,0)).getUTCDate())).getUTCDay());
  const allowed=list.filter(b=>b.id&&/^\d{4}-\d{2}-\d{2}$/.test(b.startDate||"")&&/^\d{4}-\d{2}-\d{2}$/.test(b.endDate||"")&&b.startDate<=b.endDate&&b.startDate<=lastWeekEnd&&b.endDate>=firstWeekStart&&(options.showCanceled||b.status!=="취소"));
+ const startOnly=options.startOnly===true;
  const maxVisible=options.connected?(options.weekOnly?7:4):(options.compact?3:(options.weekOnly?7:5));
  const today=todayLocal();
  const fallback=options.weekOnly?(today>=firstWeekStart&&today<=lastWeekEnd?today:firstWeekStart):(today.slice(0,7)===shownMonth()?today:monthStart);
@@ -860,7 +861,7 @@ function monthGrid(list,options={}){
  const weeks=[];
  // Keep a stable lane throughout the month so a multi-day groupbuy stays visually connected.
  const connectedLanes=new Map();
- if(options.connected){
+ if(options.connected&&!startOnly){
   const chronological=[...allowed].sort((a,b)=>a.startDate.localeCompare(b.startDate)||
    daysBetween(b.startDate,b.endDate)-daysBetween(a.startDate,a.endDate)||
    String(a.id).localeCompare(String(b.id)));
@@ -876,16 +877,16 @@ function monthGrid(list,options={}){
  for(let w=0;w<weekCount;w++){
   const weekStart=datePlus(firstWeekStart,w*7),weekEnd=datePlus(weekStart,6);
   // Each groupbuy is one horizontal bar for the intersecting portion of this week.
-  const events=allowed.filter(b=>b.startDate<=weekEnd&&b.endDate>=weekStart).map(b=>({
+  const events=allowed.filter(b=>startOnly?(b.startDate>=weekStart&&b.startDate<=weekEnd):(b.startDate<=weekEnd&&b.endDate>=weekStart)).map(b=>({
     ...b,
     from:b.startDate>weekStart?b.startDate:weekStart,
-    to:b.endDate<weekEnd?b.endDate:weekEnd
+    to:startOnly?b.startDate:(b.endDate<weekEnd?b.endDate:weekEnd)
   })).sort((a,b)=>a.from.localeCompare(b.from)||daysBetween(b.from,b.to)-daysBetween(a.from,a.to)||String(a.sellerName).localeCompare(String(b.sellerName),"ko-KR"));
   const laneEnds=[];
   // Keep the preceding weekly lane for continuing bars wherever compact grid permits.
-  const occupiedGlobalLanes=options.connected?[...new Set(events.map(e=>connectedLanes.get(e.id)))].sort((a,b)=>a-b):[];
+  const occupiedGlobalLanes=options.connected&&!startOnly?[...new Set(events.map(e=>connectedLanes.get(e.id)))].sort((a,b)=>a-b):[];
   const localLaneByGlobal=new Map(),usedLocal=new Set();
-  if(options.connected){
+  if(options.connected&&!startOnly){
    for(const e of events.filter(e=>e.startDate<weekStart)){
     const global=connectedLanes.get(e.id),prior=previousLocalLanes.get(e.id);
     if(prior!=null&&prior<occupiedGlobalLanes.length&&!usedLocal.has(prior)&&!localLaneByGlobal.has(global)){
@@ -899,7 +900,7 @@ function monthGrid(list,options={}){
    }
   }
   for(const e of events){
-   let lane=options.connected?localLaneByGlobal.get(connectedLanes.get(e.id)):laneEnds.findIndex(last=>last<e.from);
+   let lane=options.connected&&!startOnly?localLaneByGlobal.get(connectedLanes.get(e.id)):laneEnds.findIndex(last=>last<e.from);
    if(lane==null||lane<0)lane=laneEnds.length;
    laneEnds[lane]=e.to;e.lane=lane;
   }
@@ -910,13 +911,13 @@ function monthGrid(list,options={}){
   const height=options.connected?(36+Math.max(visible,1)*40+footer):(options.compact?38:44)+Math.max(visible,1)*(options.compact?34:42)+(options.compact?27:34);
   const dayCells=Array.from({length:7},(_,day)=>{
    const date=datePlus(weekStart,day),inMonth=date.slice(0,7)===shownMonth();
-   const count=allowed.filter(b=>b.startDate<=date&&b.endDate>=date).length;
+   const count=allowed.filter(b=>startOnly?b.startDate===date:b.startDate<=date&&b.endDate>=date).length;
    const selectDate=options.selectDates===true;
    return '<button type="button" class="cal-bg-day cal-day-add '+(!inMonth?'cal-outside ':'')+(date===today?'cal-today ':'')+(date===selectedDate?'cal-selected ':'')+(day===0||/-(01-01|03-01|05-05|06-06|08-15|10-03|10-09|12-25)$/.test(date)?'cal-holiday ':'')+'" '+(selectDate?'aria-pressed="'+(date===selectedDate)+'" ':'')+(date===today?'aria-current="date" ':'')+'style="grid-column:'+(day+1)+';grid-row:1 / -1" '+(selectDate?'data-calendar-date':'data-calendar-add')+'="'+h(date)+'" title="'+h(date)+(selectDate?' 공구 등록':' 공구 등록')+'" aria-label="'+h(date)+(selectDate?' 날짜에 공구 등록':' 날짜에 공구 등록')+'"><span class="cal-date-head"><b>'+Number(date.slice(-2))+'</b>'+(count?'<small>'+count+'건</small>':'')+'</span></button>';
   }).join("");
   const bars=events.filter(e=>e.lane<visible).map(e=>{
    const startCol=daysBetween(weekStart,e.from)+1,span=daysBetween(e.from,e.to)+1;
-   const startOfEvent=e.from===e.startDate,endOfEvent=e.to===e.endDate;
+   const startOfEvent=e.from===e.startDate,endOfEvent=startOnly||e.to===e.endDate;
    const tip=(e.sellerName||"미확인")+" · "+(e.product||e.productName||"상품 미확인")+" ("+e.startDate+" ~ "+e.endDate+")";
    const sellerLabel=e.sellerName||"셀러 미확인",productLabel=e.product||e.productName||"상품 미확인";
    const progress=scheduleStatus(e);
@@ -1038,14 +1039,13 @@ function dashboard(){
     '<p class="prep-dashboard-empty">현재 오픈 7일 이내에 준비 확인이 필요한 공구가 없습니다.</p>')
   +'</section>';
  const calendar='<section class="ops-major-section ops-major-calendar">'
-  +'<div class="ops-major-head"><div><h2>공구 캘린더</h2><p>공구 일정은 시작일부터 종료일까지 이어집니다.</p></div>'
+  +'<div class="ops-major-head"><div><h2>공구 캘린더</h2><p>공구 시작일에만 일정이 표시됩니다.</p></div>'
   +'<button type="button" class="panel-link" data-nav="schedule">전체 공구 일정</button></div>'
   +'<div class="ops-calendar-controls">'+monthPicker()+calendarModeControls()+'</div>'
-  +'<div class="ops-calendar-legend"><span>'+(state.calendarMode==="week"?"선택 주 "+valid.filter(b=>b.startDate<=datePlus(activeWeekStart(),6)&&b.endDate>=activeWeekStart()).length:"선택한 달 "+monthlyBuys().filter(b=>b.status!=="취소").length)+'건</span>'
-  +'<span class="ops-legend-item"><i class="is-active"></i>공구 시작일</span>'
-  +'<span class="ops-legend-item"><i class="is-upcoming"></i>공구 기간</span>'
+  +'<div class="ops-calendar-legend"><span>'+(state.calendarMode==="week"?"선택 주 "+valid.filter(b=>b.startDate<=datePlus(activeWeekStart(),6)&&b.startDate>=activeWeekStart()).length:"선택한 달 "+monthlyBuys().filter(b=>b.status!=="취소"&&b.startDate.slice(0,7)===shownMonth()).length)+'건</span>'
+
   +'<span class="ops-calendar-hint">날짜 클릭 시 공구 등록</span></div>'
-  +monthGrid(valid,{connected:true,weekOnly:state.calendarMode==="week",selectDates:true})
+  +monthGrid(valid,{connected:true,weekOnly:state.calendarMode==="week",selectDates:true,startOnly:true})
   +'</section>';
  const month=shownMonth(),week=activeWeekStart();
  const fallbackDate=state.calendarMode==="week"
