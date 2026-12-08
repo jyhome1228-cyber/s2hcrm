@@ -226,6 +226,7 @@ document.addEventListener("keydown",event=>{
   seller&&!seller.classList.contains("hidden")?seller:null;
  if(!active||event.defaultPrevented||event.isComposing)return;
  if(event.key==="Escape"){
+  if(activeSelectMenu){event.preventDefault();closeStyledSelect(true);return;}
   if(active===normal){
    requestCloseModal();
   }else closeSellerPopup();
@@ -283,9 +284,67 @@ $("#modal-form").addEventListener("submit",async e=>{
   notify(message);
  }finally{modalSaving=false;btn.disabled=false;btn.textContent=originalText;form.removeAttribute("aria-busy");$("#close-modal").disabled=false;$("#cancel-modal").disabled=false;}
 });
+
+let activeSelectMenu=null,selectMenuSerial=0;
+function closeStyledSelect(restore=false){
+ const item=activeSelectMenu;if(!item)return;
+ activeSelectMenu=null;item.menu.remove();item.trigger.setAttribute("aria-expanded","false");
+ if(restore&&item.trigger.isConnected)item.trigger.focus({preventScroll:true});
+}
+function enhanceModalSelects(root){
+ root.querySelectorAll("select:not([multiple]):not([size])").forEach(select=>{
+  if(select.dataset.styledSelect)return;
+  select.dataset.styledSelect="true";
+  const wrap=document.createElement("div");wrap.className="s2h-select-wrap";
+  select.before(wrap);wrap.append(select);
+  const trigger=document.createElement("button");trigger.type="button";trigger.className="s2h-select-trigger";
+  trigger.setAttribute("aria-haspopup","listbox");trigger.setAttribute("aria-expanded","false");
+  const id="s2h-select-menu-"+(++selectMenuSerial);trigger.setAttribute("aria-controls",id);
+  const label=select.closest("label")?.firstChild?.textContent?.trim()||select.name||"항목";
+  const value=document.createElement("span");value.className="s2h-select-value";
+  trigger.append(value);const chevron=document.createElement("span");chevron.className="s2h-select-chevron";chevron.setAttribute("aria-hidden","true");trigger.append(chevron);wrap.append(trigger);
+  select.classList.add("s2h-select-native");select.tabIndex=-1;select.setAttribute("aria-hidden","true");
+  const sync=()=>{value.textContent=select.selectedOptions[0]?.textContent||"선택";trigger.disabled=select.disabled;trigger.setAttribute("aria-label",label+": "+value.textContent);};
+  select.addEventListener("change",sync);sync();
+  function open(){
+   if(select.disabled||modalSaving)return;
+   if(activeSelectMenu?.trigger===trigger){closeStyledSelect(true);return;}
+   closeStyledSelect();
+   const menu=document.createElement("div");menu.id=id;menu.className="s2h-select-menu";menu.setAttribute("role","listbox");menu.setAttribute("aria-label",label);
+   const opts=[...select.options];const buttons=[];
+   opts.forEach((opt,index)=>{
+    const b=document.createElement("button");b.type="button";b.className="s2h-select-option";b.setAttribute("role","option");b.setAttribute("aria-selected",String(index===select.selectedIndex));b.disabled=opt.disabled;b.tabIndex=-1;
+    const t=document.createElement("span");t.textContent=opt.textContent;b.append(t);
+    if(index===select.selectedIndex){const mark=document.createElement("span");mark.className="s2h-select-check";mark.textContent="✓";mark.setAttribute("aria-hidden","true");b.append(mark);}
+    b.addEventListener("click",()=>{if(modalSaving)return;select.selectedIndex=index;select.dispatchEvent(new Event("input",{bubbles:true}));select.dispatchEvent(new Event("change",{bubbles:true}));closeStyledSelect(true);});menu.append(b);buttons.push(b);
+   });
+   $("#modal").append(menu);activeSelectMenu={menu,trigger};trigger.setAttribute("aria-expanded","true");
+   const rect=trigger.getBoundingClientRect(),w=Math.min(Math.max(rect.width,180),window.innerWidth-24);
+   menu.style.width=w+"px";menu.style.left=Math.max(12,Math.min(rect.left,window.innerWidth-w-12))+"px";
+   const below=window.innerHeight-rect.bottom-12,above=rect.top-12,up=below<180&&above>below;
+   menu.style.maxHeight=Math.max(80,Math.min(288,up?above:below)-6)+"px";
+   if(up)menu.style.bottom=(window.innerHeight-rect.top+6)+"px";else menu.style.top=(rect.bottom+6)+"px";
+   const enabled=buttons.filter(b=>!b.disabled);(buttons[select.selectedIndex]?.disabled?enabled[0]:buttons[select.selectedIndex]||enabled[0])?.focus({preventScroll:true});
+   menu.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeStyledSelect(true);return;}
+    if(e.key==="Tab"){closeStyledSelect(true);return;}
+    const n=enabled.indexOf(document.activeElement);let next;
+    if(e.key==="ArrowDown")next=enabled[(n+1)%enabled.length];else if(e.key==="ArrowUp")next=enabled[(n-1+enabled.length)%enabled.length];else if(e.key==="Home")next=enabled[0];else if(e.key==="End")next=enabled.at(-1);else return;
+    e.preventDefault();next?.focus();
+   });
+  }
+  trigger.addEventListener("click",open);
+  trigger.addEventListener("keydown",e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();open();}});
+ });
+}
+document.addEventListener("pointerdown",e=>{if(activeSelectMenu&&!activeSelectMenu.menu.contains(e.target)&&!activeSelectMenu.trigger.contains(e.target))closeStyledSelect();},true);
+window.addEventListener("resize",()=>closeStyledSelect(true));
+document.addEventListener("scroll",e=>{if(activeSelectMenu&&e.target!==activeSelectMenu.menu&&!activeSelectMenu.menu.contains(e.target))closeStyledSelect();},true);
+
 let lastModalFocus=null;
 function openModal(title,fields,save){
  if(modalSaving)return;
+ closeStyledSelect();
  modalDirty=false;
  if($("#modal").classList.contains("hidden"))lastModalFocus=document.activeElement;
  $("#modal").classList.remove("buy-editor-modal","prep-modal","seller-editor-modal");
@@ -296,6 +355,7 @@ function openModal(title,fields,save){
  state.modalSave=save;$("#modal").classList.remove("hidden");
  document.body.classList.add("s2h-modal-open");
  $("#modal-fields").scrollTop=0;
+ enhanceModalSelects($("#modal-fields"));
  requestAnimationFrame(()=>{
   const dialog=$("#modal");
   if(dialog?.classList.contains("hidden"))return;
@@ -305,6 +365,7 @@ function openModal(title,fields,save){
 }
 function closeModal(){
  if(modalSaving)return;
+ closeStyledSelect();
  $("#modal").classList.add("hidden");$("#modal").classList.remove("buy-editor-modal","prep-modal","seller-editor-modal");document.body.classList.remove("s2h-modal-open");
  state.modalSave=null;modalDirty=false;$("#modal-form").reset();
  const target=lastModalFocus;
