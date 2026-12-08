@@ -3769,3 +3769,24 @@
 #app #page-body .dashboard-v5 .cal-range-copy>*{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit!important}
 #app #page-body .dashboard-v5 .cal-range-copy strong{font-weight:700;font-size:11px}
 #app #page-body .dashboard-v5 .cal-range-copy>span{font-weight:500;font-size:10px}
+
+/* Opening calendar refinement: comfortable vertical rhythm. */
+#app #page-body .dashboard-v5 .cal-week-row.cal-week-connected{grid-template-rows:42px repeat(var(--cal-visible-rows),58px) var(--cal-footer,14px)!important}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-bg-day>.cal-date-head{height:42px!important;min-height:42px;padding:8px 11px!important;display:flex;align-items:center;justify-content:space-between}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-bg-day .cal-date-head b{font-size:14px;font-weight:700;line-height:1.3}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-bg-day .cal-date-head small{font-size:11px;font-weight:550;color:#526c78}
+#app #page-body .dashboard-v5 .cal-weekdays>.cal-week{padding:11px 5px!important;font-size:12px;font-weight:650}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-range:not(.cal-range-canceled){
+ box-sizing:border-box;height:48px!important;min-height:48px!important;align-self:center;margin:0 5px!important;padding:7px 9px!important;border-radius:6px!important;border-color:#d1dce1!important;
+}
+#app #page-body .dashboard-v5 .cal-range-copy{gap:4px;justify-content:center;line-height:1.25}
+#app #page-body .dashboard-v5 .cal-range-copy strong{font-size:13px!important;font-weight:650;line-height:1.25}
+#app #page-body .dashboard-v5 .cal-range-copy>span{font-size:12px!important;font-weight:500;line-height:1.25;color:#4c606c!important}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-expand{margin:2px 0 4px 8px!important;font-size:12px;min-height:28px}
+#app #page-body .dashboard-v5 .dashboard-primary-calendar .cal-scroll{border-radius:9px}
+#app #page-body .dashboard-v5 .dashboard-primary-calendar .ops-calendar-controls{margin-top:12px;margin-bottom:12px;gap:10px}
+#app #page-body .dashboard-v5 .dashboard-primary-calendar .ops-calendar-legend{margin-bottom:14px;font-size:12px}
+@media(max-width:760px){
+ #app #page-body .dashboard-v5 .dashboard-primary-calendar .cal-weekdays,
+ #app #page-body .dashboard-v5 .dashboard-primary-calendar .cal-weeks{min-width:980px}
+}
