@@ -3820,3 +3820,10 @@
 #modal .s2h-select-check{flex:none;color:#12647e;font-size:15px}
 @keyframes s2h-select-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){#modal .s2h-select-menu{animation:none}}
+
+/* Compact opening calendar: preserve readable type, reduce vertical whitespace. */
+#app #page-body .dashboard-v5 .cal-week-row.cal-week-connected{grid-template-rows:42px repeat(var(--cal-visible-rows),54px) var(--cal-footer,10px)!important}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-range:not(.cal-range-canceled){height:48px!important;min-height:48px!important;padding:4px 9px!important}
+#app #page-body .dashboard-v5 .cal-range-copy{gap:2px}
+#app #page-body .dashboard-v5 .cal-range-copy strong{line-height:1.15}
+#app #page-body .dashboard-v5 .cal-range-copy>span{line-height:1.15}
