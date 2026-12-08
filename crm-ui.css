@@ -3801,3 +3801,22 @@
 #app #page-body .dashboard-v5 .cal-week-connected>.cal-expand{justify-self:start;min-height:28px;padding:4px 10px;background:#f1f6f8;border:1px solid #dae5ea;border-radius:5px}
 #app #page-body .dashboard-v5 .flow-date-event-copy{min-width:0;overflow-wrap:anywhere}
 #app #page-body .dashboard-v5 .flow-date-event-copy :is(strong,span){white-space:normal;overflow-wrap:anywhere}
+
+/* CRM modal select: native value retained, accessible custom option surface. */
+#modal .s2h-select-wrap{position:relative;display:block;min-width:0;width:100%;margin-top:6px}
+#modal .s2h-select-wrap>select.s2h-select-native{position:absolute!important;inset:0!important;width:1px!important;height:1px!important;min-height:0!important;opacity:0!important;pointer-events:none!important;margin:0!important;padding:0!important;border:0!important}
+#modal .s2h-select-trigger{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:auto;min-height:44px;padding:10px 12px;margin:0;border:1px solid #cbd8df;border-radius:7px;background:#fff;color:#253b46;font:500 13px/1.4 Pretendard,sans-serif;text-align:left;cursor:pointer;box-shadow:none;transition:border-color .15s,box-shadow .15s,background .15s}
+#modal .s2h-select-trigger:hover{border-color:#88afbe;background:#fbfdfe}
+#modal .s2h-select-trigger:focus-visible,#modal .s2h-select-trigger[aria-expanded=true]{outline:none;border-color:#1683a4;box-shadow:0 0 0 3px rgba(22,131,164,.1)}
+#modal .s2h-select-trigger:disabled{opacity:.55;cursor:not-allowed}
+#modal .s2h-select-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modal .s2h-select-chevron{width:7px;height:7px;border-right:1.6px solid #526c78;border-bottom:1.6px solid #526c78;transform:rotate(45deg);margin:0 3px 4px 0;flex:none}
+#modal .s2h-select-trigger[aria-expanded=true] .s2h-select-chevron{transform:rotate(225deg);margin-bottom:-4px}
+#modal .s2h-select-menu{position:fixed;z-index:9999;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;padding:5px;background:#fff;border:1px solid #d0dce2;border-radius:9px;box-shadow:0 8px 26px rgba(24,51,65,.15);animation:s2h-select-in .12s ease-out}
+#modal .s2h-select-option{box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:39px;padding:9px 11px;border:0;border-radius:5px;background:transparent;color:#304550;font:500 13px/1.4 Pretendard,sans-serif;text-align:left;cursor:pointer;box-shadow:none}
+#modal .s2h-select-option[aria-selected=true]{background:#e8f4f8;color:#12647e;font-weight:650}
+#modal .s2h-select-option:hover,#modal .s2h-select-option:focus-visible{background:#f0f6f8;outline:1px solid #b8d3de;outline-offset:-1px}
+#modal .s2h-select-option:disabled{opacity:.45;cursor:not-allowed}
+#modal .s2h-select-check{flex:none;color:#12647e;font-size:15px}
+@keyframes s2h-select-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#modal .s2h-select-menu{animation:none}}
