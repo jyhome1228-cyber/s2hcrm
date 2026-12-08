@@ -3790,3 +3790,14 @@
  #app #page-body .dashboard-v5 .dashboard-primary-calendar .cal-weekdays,
  #app #page-body .dashboard-v5 .dashboard-primary-calendar .cal-weeks{min-width:980px}
 }
+
+/* Opening-only calendar QA: readable long names, consistent row tracks. */
+#app #page-body .dashboard-v5 .cal-week-row.cal-week-connected{grid-template-rows:42px repeat(var(--cal-visible-rows),72px) var(--cal-footer,14px)!important}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-range:not(.cal-range-canceled){height:62px!important;min-height:62px!important;padding:7px 9px!important}
+#app #page-body .dashboard-v5 .cal-range-copy{gap:3px}
+#app #page-body .dashboard-v5 .cal-range-copy strong,#app #page-body .dashboard-v5 .cal-range-copy>span{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#app #page-body .dashboard-v5 .cal-range-copy strong{font-size:13px!important;line-height:1.25}
+#app #page-body .dashboard-v5 .cal-range-copy>span{font-size:12px!important;line-height:1.25;-webkit-line-clamp:1}
+#app #page-body .dashboard-v5 .cal-week-connected>.cal-expand{justify-self:start;min-height:28px;padding:4px 10px;background:#f1f6f8;border:1px solid #dae5ea;border-radius:5px}
+#app #page-body .dashboard-v5 .flow-date-event-copy{min-width:0;overflow-wrap:anywhere}
+#app #page-body .dashboard-v5 .flow-date-event-copy :is(strong,span){white-space:normal;overflow-wrap:anywhere}
