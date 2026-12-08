@@ -907,8 +907,8 @@ function monthGrid(list,options={}){
   previousLocalLanes=new Map(events.filter(e=>e.endDate>weekEnd).map(e=>[e.id,e.lane]));
   const weekId=weekStart;
   const expanded=!!state.expandedCalendarWeeks[weekId],visible=expanded?laneEnds.length:Math.min(maxVisible,laneEnds.length);
-  const hasMore=laneEnds.length>maxVisible,footer=hasMore?28:8;
-  const height=options.connected?(36+Math.max(visible,1)*40+footer):(options.compact?38:44)+Math.max(visible,1)*(options.compact?34:42)+(options.compact?27:34);
+  const hasMore=laneEnds.length>maxVisible,footer=startOnly?(hasMore?36:14):(hasMore?28:8);
+  const height=options.connected?((startOnly?42:36)+Math.max(visible,1)*(startOnly?58:40)+footer):(options.compact?38:44)+Math.max(visible,1)*(options.compact?34:42)+(options.compact?27:34);
   const dayCells=Array.from({length:7},(_,day)=>{
    const date=datePlus(weekStart,day),inMonth=date.slice(0,7)===shownMonth();
    const count=allowed.filter(b=>startOnly?b.startDate===date:b.startDate<=date&&b.endDate>=date).length;
