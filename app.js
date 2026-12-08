@@ -1021,7 +1021,7 @@ function dashboard(){
   '<button type="button" class="panel-link" data-nav="schedule">전체 일정 보기</button>');
 
  const preparation=prepAlerts(state.buys,today);
- const prepRows=preparation.slice(0,8).map(b=>{
+ const prepRows=preparation.map(b=>{
   const prep=b.readiness||{};
   return '<div class="prep-dashboard-row">'
    +'<span class="prep-dashboard-due">'+h(prepDueLabel(b.daysUntil))+'</span>'
@@ -1034,7 +1034,7 @@ function dashboard(){
   +'<div class="ops-major-head"><div><h2>오픈 준비 확인</h2><p>오픈 7일 전부터 배너 전달과 결제 링크 전달 여부를 확인합니다.</p></div>'
   +'<span class="prep-dashboard-count">확인 필요 '+preparation.length+'건</span></div>'
   +(preparation.length?'<div class="prep-dashboard-list">'+prepRows+'</div>'
-  +(preparation.length>8?'<p class="prep-dashboard-more">우선 확인할 8건을 표시합니다. 전체 일정은 공구 일정에서 확인할 수 있습니다.</p>':""):
+  :
     '<p class="prep-dashboard-empty">현재 오픈 7일 이내에 준비 확인이 필요한 공구가 없습니다.</p>')
   +'</section>';
  const calendar='<section class="ops-major-section ops-major-calendar">'
@@ -1042,10 +1042,9 @@ function dashboard(){
   +'<button type="button" class="panel-link" data-nav="schedule">전체 공구 일정</button></div>'
   +'<div class="ops-calendar-controls">'+monthPicker()+calendarModeControls()+'</div>'
   +'<div class="ops-calendar-legend"><span>'+(state.calendarMode==="week"?"선택 주 "+valid.filter(b=>b.startDate<=datePlus(activeWeekStart(),6)&&b.endDate>=activeWeekStart()).length:"선택한 달 "+monthlyBuys().filter(b=>b.status!=="취소").length)+'건</span>'
-  +'<span class="ops-legend-item"><i class="is-active"></i>진행 중</span>'
-  +'<span class="ops-legend-item"><i class="is-upcoming"></i>예정</span>'
-  +'<span class="ops-legend-item"><i class="is-past"></i>완료</span>'
-  +'<span class="ops-calendar-hint">날짜 선택 후 오른쪽에서 확인</span></div>'
+  +'<span class="ops-legend-item"><i class="is-active"></i>공구 시작일</span>'
+  +'<span class="ops-legend-item"><i class="is-upcoming"></i>공구 기간</span>'
+  +'<span class="ops-calendar-hint">날짜 클릭 시 공구 등록</span></div>'
   +monthGrid(valid,{connected:true,weekOnly:state.calendarMode==="week",selectDates:true})
   +'</section>';
  const month=shownMonth(),week=activeWeekStart();
