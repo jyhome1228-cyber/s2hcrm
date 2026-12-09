@@ -1117,27 +1117,22 @@ function dashboard(){
  const visibleStart=state.calendarMode==="week"?week:datePlus(month+"-01",-new Date(month+"-01T00:00:00Z").getUTCDay());
  const visibleEnd=state.calendarMode==="week"?datePlus(week,6):datePlus(monthEndDate,6-new Date(monthEndDate+"T00:00:00Z").getUTCDay());
  const selectedDate=requestedDate>=visibleStart&&requestedDate<=visibleEnd?requestedDate:fallbackDate;
- const selectedBuys=valid.filter(b=>b.startDate===selectedDate)
-  .sort((a,b)=>Number(b.startDate===selectedDate)-Number(a.startDate===selectedDate)||a.startDate.localeCompare(b.startDate)||String(a.sellerName||"").localeCompare(String(b.sellerName||""),"ko-KR"));
- const selectedRows=selectedBuys.map(b=>{
-  const label=b.startDate===selectedDate?(selectedDate===today?"오늘 오픈":"오픈"):b.endDate===selectedDate?"종료":scheduleStatus(b);
-  return '<div class="flow-date-event">'
+ const selectedBuys=valid.filter(b=>b.startDate<=selectedDate&&b.endDate>=selectedDate&&String(b.event||"").trim())
+  .sort((a,b)=>String(a.sellerName||"").localeCompare(String(b.sellerName||""),"ko-KR")||a.startDate.localeCompare(b.startDate));
+ const selectedRows=selectedBuys.map(b=>'<div class="flow-date-event dashboard-event-notice">'
    +'<div class="flow-date-event-copy"><strong>'+h(b.sellerName||"셀러 미확인")+'</strong>'
    +'<span>'+h(b.product||b.productName||"상품 미확인")+'</span>'
-   +'<small>'+h(b.startDate.slice(5).replace("-","."))+' ~ '+h(b.endDate.slice(5).replace("-","."))+' · '+h(label)+'</small></div>'
-   +'<button type="button" class="flow-date-event-action" data-act="edit-buy" data-id="'+h(b.id)+'">수정</button></div>';
- }).join("");
+   +'<small>'+h(b.startDate.slice(5).replace("-","."))+' ~ '+h(b.endDate.slice(5).replace("-","."))+'</small>'
+   +'<p class="dashboard-event-copy">'+h(String(b.event).trim())+'</p></div>'
+   +'<button type="button" class="flow-date-event-action" data-act="edit-buy" data-id="'+h(b.id)+'">수정</button></div>').join("");
  const datePanel='<div class="flow-date-panel">'
   +'<div class="flow-date-header"><div><strong>'+h(calendarDateLabel(selectedDate))+'</strong>'
-  +'<span>해당 날짜 오픈 '+selectedBuys.length+'건</span></div>'
-  +'<button type="button" class="flow-date-add" data-calendar-add="'+h(selectedDate)+'">공구 등록</button></div>'
-  +'<div class="flow-date-list dashboard-date-scroll" data-work-scroll-key="date-'+h(selectedDate)+'" tabindex="0" role="region" aria-label="선택 날짜 공구 목록">'+(selectedRows||'<p class="flow-date-empty">선택한 날짜에 시작하는 공구가 없습니다.</p>')+'</div>'
-  +""
-  +'</div>';
+  +'<span>진행 공구 이벤트 '+selectedBuys.length+'건</span></div></div>'
+  +'<div class="flow-date-list dashboard-date-scroll" data-work-scroll-key="date-'+h(selectedDate)+'" tabindex="0" role="region" aria-label="셀러별 이벤트 공지 목록">'+(selectedRows||'<p class="flow-date-empty">선택한 날짜에 등록된 이벤트가 없습니다.</p>')+'</div></div>';
  const showDate=state.dashboardPanelMode==="date";
  const sideTabs='<div class="flow-side-tabs" role="group" aria-label="대시보드 오른쪽 보기">'
   +'<button type="button" data-dashboard-side="tasks" aria-pressed="'+(!showDate)+'" class="'+(!showDate?'selected':'')+'">오늘 업무 <span>'+tasks.length+'</span></button>'
-  +'<button type="button" data-dashboard-side="date" aria-pressed="'+showDate+'" class="'+(showDate?'selected':'')+'">선택일 오픈 <span>'+selectedBuys.length+'</span></button>'
+  +'<button type="button" data-dashboard-side="date" aria-pressed="'+showDate+'" class="'+(showDate?'selected':'')+'">셀러별 이벤트 공지 <span>'+selectedBuys.length+'</span></button>'
   +'</div>';
  const recent=state.activities.slice(0,3).map(a=>'<div class="activity-row"><div><strong>'+h(a.sellerName||"셀러 미확인")+'</strong><p>'+h(a.type||"활동")+' · '+h(a.memo||"")+'</p></div><small>'+h(dt(a.createdAt))+'</small></div>').join("");
  const activity='<section class="ops-major-section ops-major-activity">'
@@ -1149,7 +1144,7 @@ function dashboard(){
   +kpis+'</section>'
   +'<div class="dashboard-primary-grid">'
   +'<div class="dashboard-primary-calendar">'+calendar+'</div>'
-  +'<aside class="dashboard-primary-aside" aria-label="오늘 업무와 선택 날짜 공구">'
+  +'<aside class="dashboard-primary-aside" aria-label="오늘 업무와 셀러별 이벤트 공지">'
   +'<div class="flow-side-main">'+sideTabs+(showDate?datePanel:taskPanel)+'</div>'
   +nextPanel+'</aside></div>'
   + '<div class="dashboard-secondary-grid">'+prepPanel+activity+'</div></div>';

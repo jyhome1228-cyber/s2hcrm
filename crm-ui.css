@@ -3827,3 +3827,18 @@
 #app #page-body .dashboard-v5 .cal-range-copy{gap:2px}
 #app #page-body .dashboard-v5 .cal-range-copy strong{line-height:1.15}
 #app #page-body .dashboard-v5 .cal-range-copy>span{line-height:1.15}
+
+/* Dashboard event notices and calendar-bounded sticky sidebar */
+@media(min-width:1201px){
+ #app #page-body .dashboard-v5 .dashboard-primary-aside{
+  position:sticky;top:calc(var(--s2h-layout-header,64px) + 16px);align-self:start;
+  max-height:calc(100vh - var(--s2h-layout-header,64px) - 32px);
+  max-height:calc(100dvh - var(--s2h-layout-header,64px) - 32px);
+  overflow-y:auto;scrollbar-width:thin;
+ }
+ #app #page-body .dashboard-v5 .dashboard-primary-aside>*{flex-shrink:0}
+}
+#app #page-body .dashboard-v5 .dashboard-event-notice{align-items:start}
+#app #page-body .dashboard-v5 .dashboard-event-copy{margin:5px 0 0;font-size:13px;line-height:1.6;color:#39434A;white-space:pre-wrap;overflow-wrap:anywhere}
+#app #page-body .dashboard-v5 .flow-side-tabs{gap:10px}
+#app #page-body .dashboard-v5 .flow-side-tabs button{white-space:normal;line-height:1.4}
