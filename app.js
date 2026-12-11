@@ -188,15 +188,15 @@ $("#login-form").addEventListener("submit",async e=>{
   const button=$("#login-form button[type=submit]"),label=button.textContent;
   loginPending=true;button.disabled=true;button.textContent="로그인 중...";
   $("#login-error").textContent="";
-  try{await signInWithEmailAndPassword(auth,$("#email").value.trim(),$("#password").value);}
+  try{const id=$("#email").value.trim();const email=id.includes("@")?id:id.toLowerCase()+"@s2hcorp.com";await signInWithEmailAndPassword(auth,email,$("#password").value);}
   catch(err){
     const messages={
-      "auth/invalid-credential":"이메일 또는 비밀번호가 일치하지 않습니다. Authentication에 등록한 계정인지 확인해주세요.",
-      "auth/user-not-found":"Authentication에 등록된 사용자가 아닙니다.",
+      "auth/invalid-credential":"아이디 또는 비밀번호가 일치하지 않습니다.",
+      "auth/user-not-found":"등록된 계정이 아닙니다.",
       "auth/wrong-password":"비밀번호가 일치하지 않습니다.",
-      "auth/invalid-email":"이메일 주소 형식이 올바르지 않습니다.",
-      "auth/operation-not-allowed":"Firebase Authentication에서 이메일/비밀번호 로그인을 활성화해주세요.",
-      "auth/unauthorized-domain":"Firebase Authentication 승인된 도메인에 jyhome1228-cyber.github.io를 추가해주세요.",
+      "auth/invalid-email":"아이디 또는 이메일 형식을 확인해주세요.",
+      "auth/operation-not-allowed":"로그인 설정을 확인해야 합니다. 관리자에게 문의해주세요.",
+      "auth/unauthorized-domain":"허용되지 않은 접속 주소입니다. 관리자에게 문의해주세요.",
       "auth/too-many-requests":"로그인 시도가 많아 일시적으로 제한되었습니다. 잠시 뒤 다시 시도해주세요.",
       "auth/network-request-failed":"네트워크 연결에 실패했습니다. 인터넷 연결과 브라우저 설정을 확인해주세요.",
       "auth/user-disabled":"비활성화된 계정입니다. 관리자에게 문의해주세요."
