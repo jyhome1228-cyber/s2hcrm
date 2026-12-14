@@ -147,7 +147,7 @@ function start() {
           const records=snapshot.docs.map(d=>({...d.data(),id:d.id}));
           if(kind==="activities")records.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
           if(kind==="sellers"){state.sellers=records;restoreSellerLink();}
-          if(kind==="groupbuys")state.buys=records;
+          if(kind==="groupbuys")state.buys=records.filter(b=>b.deleted!==true);
           if(kind==="products")state.products=records;
           if(kind==="activities")state.activities=records;
           delete state.dataErrors[kind];
@@ -348,6 +348,7 @@ function openModal(title,fields,save){
  modalDirty=false;
  if($("#modal").classList.contains("hidden"))lastModalFocus=document.activeElement;
  $("#modal").classList.remove("buy-editor-modal","prep-modal","seller-editor-modal");
+ $("#modal-form [data-buy-delete]")?.remove();
  $("#modal-title").textContent=title;
  $("#modal-fields").innerHTML='<div class="modal-fields">'+fields+'</div><div id="modal-save-feedback" class="modal-save-feedback" role="alert"></div>';
  const submit=$("#modal-form button[type=submit]");
@@ -367,6 +368,7 @@ function closeModal(){
  if(modalSaving)return;
  closeStyledSelect();
  $("#modal").classList.add("hidden");$("#modal").classList.remove("buy-editor-modal","prep-modal","seller-editor-modal");document.body.classList.remove("s2h-modal-open");
+ $("#modal-form [data-buy-delete]")?.remove();
  state.modalSave=null;modalDirty=false;$("#modal-form").reset();
  const target=lastModalFocus;
  lastModalFocus=null;
@@ -566,10 +568,34 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
    note:data.note.trim(),memo:data.note.trim(),event:data.event.trim(),
    updatedByUid:state.user.uid,updatedByName:state.staff?.name||state.user.email,updatedAt:serverTimestamp()
   };
-  if(item)await updateDoc(doc(db,"groupbuys",item.id),record);
+  const duplicate=state.buys.some(b=>b.id!==item?.id&&b.status!=="취소"&&(b.sellerId===seller.id||String(b.sellerName||"").trim()===seller.name.trim())&&productCanonicalName(b.product||b.productName||"",state.products)===prod.name&&b.startDate===data.startDate&&b.endDate===data.endDate);
+   const unchanged=Boolean(item&&item.sellerId===seller.id&&originalProductUnchanged&&item.startDate===data.startDate&&item.endDate===data.endDate&&item.status!=="취소");
+   if(duplicate&&!unchanged&&data.status!=="취소")throw new Error("동일한 셀러·상품·기간의 공구가 이미 등록되어 있습니다. 기존 일정을 확인해주세요.");
+   if(item)await updateDoc(doc(db,"groupbuys",item.id),record);
   else await addDoc(collection(db,"groupbuys"),{...record,source:"manual",createdByUid:state.user.uid,createdByName:state.staff?.name||state.user.email,createdAt:serverTimestamp()});
  });
  $("#modal").classList.add("buy-editor-modal");
+ if(item?.id){
+  const deleteButton=document.createElement("button");
+  deleteButton.type="button";deleteButton.className="secondary";
+  deleteButton.textContent="일정 삭제";deleteButton.style.cssText="color:#b42318;border-color:#e6b9b5;margin-right:auto";
+  const actions=$("#modal-form .modal-actions");
+  actions.querySelector("[data-buy-delete]")?.remove();
+  deleteButton.dataset.buyDelete="true";actions.prepend(deleteButton);
+  deleteButton.addEventListener("click",async()=>{
+   if(modalSaving)return;
+   if(!window.confirm("이 일정을 삭제할까요?\\n"+(item.sellerName||"")+" · "+(item.product||item.productName||"")+"\\n"+item.startDate+" ~ "+item.endDate+"\\n선택한 일정만 삭제되며 입력 중인 변경사항은 저장되지 않습니다."))return;
+   modalSaving=true;
+   const controls=[...actions.querySelectorAll("button"),$("#close-modal")].filter(Boolean);
+   const previous=controls.map(b=>b.disabled);controls.forEach(b=>b.disabled=true);
+   try{
+    await updateDoc(doc(db,"groupbuys",item.id),{deleted:true,deletedAt:serverTimestamp(),deletedByUid:state.user.uid,deletedByName:state.staff?.name||state.user.email,updatedAt:serverTimestamp()});
+    modalSaving=false;closeModal();notify("일정이 삭제되었습니다.");
+   }catch(err){
+    const feedback=$("#modal-save-feedback");if(feedback)feedback.textContent="일정을 삭제하지 못했습니다. 권한 또는 연결 상태를 확인해주세요.";
+   }finally{modalSaving=false;controls.forEach((b,i)=>b.disabled=previous[i]);}
+  });
+ }
  const readinessButton=$("#modal-fields [data-prep-from-editor]");
  if(readinessButton)readinessButton.addEventListener("click",()=>{
   if(!window.confirm("현재 수정 중 저장하지 않은 내용은 사라집니다. 오픈 준비 체크로 이동할까요?"))return;
