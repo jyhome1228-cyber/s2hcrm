@@ -82,6 +82,7 @@ const f = (name,label,type="text",val="",required=false,full=false) => '<label c
 const textarea = (name,label,val="") => '<label class="full">'+h(label)+'<textarea name="'+h(name)+'">'+h(val)+'</textarea></label>';
 const select = (name,label,options,val="") => '<label>'+h(label)+'<select name="'+h(name)+'">'+options.map(([v,t])=>'<option value="'+h(v)+'" '+(v===val?'selected':'')+'>'+h(t)+'</option>').join("")+'</select></label>';
 
+function canViewAudit(){return !state.demo&&state.staff?.role==="admin"&&String(state.user?.email||"").trim().toLowerCase()==="heecheol87@s2hcorp.com";}
 const MAINTENANCE_MODE=true; // Temporary S2H CRM inspection mode
 // The login screen replaces the old maintenance announcement; authorization stays unchanged.
 let loginIntroPlayed=false;
@@ -128,7 +129,7 @@ function start() {
       showLoading("S2H 데이터를 불러오는 중입니다");
       const importNav=document.querySelector("[data-page=import]");
       if(importNav)importNav.classList.toggle("hidden",state.staff.role!=="admin");
-      document.querySelector("[data-page=audit]")?.classList.toggle("hidden",state.staff.role!=="admin");
+      document.querySelector("[data-page=audit]")?.classList.toggle("hidden",!canViewAudit());
       $("#whoami").textContent=state.staff.name || user.email;
       $("#login").classList.add("hidden");$("#app").classList.remove("hidden");
       // Manager roster for assignment. The live Firebase rules must allow this query for the current account.
@@ -150,7 +151,7 @@ function start() {
           if(kind==="sellers"){state.sellers=records;restoreSellerLink();}
           if(kind==="groupbuys")state.buys=records.filter(b=>b.deleted!==true);
           if(kind==="products")state.products=records;
-          if(kind==="activities"){state.auditLogs=records.filter(a=>a.type==="시스템 변경 이력");state.activities=records.filter(a=>a.type!=="시스템 변경 이력");}
+          if(kind==="activities"){state.auditLogs=canViewAudit()?records.filter(a=>a.type==="시스템 변경 이력"):[];state.activities=records.filter(a=>a.type!=="시스템 변경 이력");}
           delete state.dataErrors[kind];
           if(!initialLoaded){
            pendingInitial.delete(kind);
@@ -2368,7 +2369,7 @@ function activityPage(){
   +toolbar+table(["일시","셀러","활동 유형","기록 내용","담당자","다음 연락일"],rows,{key:["activity",state.activitySearch,state.activityType,state.activityPage],label:"활동 기록",empty:"조건에 맞는 활동 기록이 없습니다."})+pagination)+'</div>';
 }
 function auditPage(){
- if(state.demo||state.staff?.role!=="admin")return wrap("접근 제한","<p>대표 관리자 계정만 변경 이력을 확인할 수 있습니다.</p>");
+ if(!canViewAudit())return wrap("접근 제한","<p>채희철 대표 계정만 변경 이력을 확인할 수 있습니다.</p>");
  const all=state.auditLogs||[];
  const kinds={sellers:"셀러",groupbuys:"공구 일정",products:"상품"};
  const rows=all.map(a=>'<tr><td>'+h(dt(a.createdAt))+'</td><td>'+h(a.actorName||"—")+'</td><td>'+h(kinds[a.auditKind]||a.auditKind)+'</td><td><strong>'+h(a.auditTarget||"—")+'</strong></td><td><span class="status">'+h(a.auditAction||"—")+'</span></td><td style="white-space:pre-wrap;min-width:220px">'+h(a.memo||"—")+'</td></tr>');
@@ -2449,7 +2450,7 @@ function render(){
  lastRenderedLocalDate=todayLocal();
  if(state.page==="productInsights"){state.page="products";state.productView="insights";}
  const views={audit:["변경 이력","","",auditPage],dashboard:["대시보드","","",dashboard],sellers:["셀러 관리","SELLER DATABASE","전체 셀러와 공구·연락 이력",sellersPage],schedule:["공구 일정","GROUPBUY SCHEDULE","공구 일정과 운영 상태",schedulePage],reminders:["리마인드","FOLLOW UP","연락 기록이 남기 전까지 미처리 알림 유지",reminderPage],activity:["활동 기록","ACTIVITY LOG","팀원들의 연락과 영업 활동",activityPage],products:["상품 관리","","상품 등록·수정·복원",productWorkspacePage],productInsights:["상품 관리","","상품 등록·수정·복원",productWorkspacePage],import:["백업","","초기 데이터 보관 및 복원",importerPage],opportunities:["재접촉 대상","","최근 공구 이력을 기반으로 검토할 셀러",opportunitiesPage],sellerDetail:["셀러 상세","","",sellerDetailPage]};
- if(!Object.prototype.hasOwnProperty.call(views,state.page)||(state.page==="audit"&&(state.demo||state.staff?.role!=="admin")))state.page="dashboard";
+ if(!Object.prototype.hasOwnProperty.call(views,state.page)||(state.page==="audit"&&!canViewAudit()))state.page="dashboard";
  if(composingSearch?.isConnected&&lastMotionPage===state.page)return;
  const previousPage=lastMotionPage,previousView=lastMotionView,nextView=motionViewKey(state);
  const pageChanged=previousPage!==state.page,viewChanged=previousView!==nextView;
