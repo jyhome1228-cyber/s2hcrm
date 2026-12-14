@@ -128,6 +128,7 @@ function start() {
       showLoading("S2H 데이터를 불러오는 중입니다");
       const importNav=document.querySelector("[data-page=import]");
       if(importNav)importNav.classList.toggle("hidden",state.staff.role!=="admin");
+      document.querySelector("[data-page=audit]")?.classList.toggle("hidden",state.staff.role!=="admin");
       $("#whoami").textContent=state.staff.name || user.email;
       $("#login").classList.add("hidden");$("#app").classList.remove("hidden");
       // Manager roster for assignment. The live Firebase rules must allow this query for the current account.
@@ -149,7 +150,7 @@ function start() {
           if(kind==="sellers"){state.sellers=records;restoreSellerLink();}
           if(kind==="groupbuys")state.buys=records.filter(b=>b.deleted!==true);
           if(kind==="products")state.products=records;
-          if(kind==="activities")state.activities=records;
+          if(kind==="activities"){state.auditLogs=records.filter(a=>a.type==="시스템 변경 이력");state.activities=records.filter(a=>a.type!=="시스템 변경 이력");}
           delete state.dataErrors[kind];
           if(!initialLoaded){
            pendingInitial.delete(kind);
@@ -174,7 +175,7 @@ function clearListeners(){
  closeWorkAlerts();state.unsubs.forEach(fn=>fn());state.unsubs=[];
  state.user=null;state.staff=null;state.demo=false;state.page="dashboard";state.selectedSellerId=null;
  lastMotionView="";lastMotionPage="";composingSearch=null;clearTimeout(searchRenderTimer);
- state.sellers=[];state.buys=[];state.products=[];state.activities=[];state.staffUsers=[];state.dataErrors={};
+ state.sellers=[];state.buys=[];state.products=[];state.activities=[];state.auditLogs=[];state.staffUsers=[];state.dataErrors={};
  reminderCache=null;workAlertsCache=null;workAlertEffectShown=false;
  clearTimeout(loadingTimer);loadingTimer=null;screenBusyCount=0;hideLoading();
  clearTimeout(toastTimer);$("#toast")?.classList.add("hidden");
@@ -452,6 +453,20 @@ function preflightModal(buyId){
  });
  $("#modal").classList.add("prep-modal");
 }
+async function auditedWrite(kind,id,record,old=null,action=id?"수정":"등록"){
+ const ref=id?doc(db,kind,id):doc(collection(db,kind));
+ const fields={sellers:{name:"셀러명",channel:"채널",collaborationStatus:"협업 상태",primaryCategory:"카테고리"},groupbuys:{sellerName:"셀러",product:"상품",startDate:"시작일",endDate:"종료일",status:"상태",round:"회차",deleted:"삭제 상태"},products:{standardName:"상품명",brand:"브랜드",category:"카테고리",active:"공개 상태",groupName:"대표 상품"}}[kind]||{};
+ const merged={...old,...record};
+ const target=kind==="groupbuys"?[merged.sellerName,merged.product||merged.productName].filter(Boolean).join(" · "):merged.name||merged.standardName||merged.productName||ref.id;
+ const details=Object.keys(record).filter(k=>!/(At|Uid|ByName)$/.test(k)&&JSON.stringify(record[k])!==JSON.stringify(old?.[k])).map(k=>{
+  const fmt=v=>v==null||v===""?"—":typeof v==="boolean"?(v?"예":"아니요"):String(v).slice(0,160);
+  return fields[k]?fields[k]+": "+fmt(old?.[k])+" → "+fmt(record[k]):k+" 변경";
+ }).slice(0,35);
+ const batch=writeBatch(db);
+ if(id)batch.update(ref,record);else batch.set(ref,record);
+ batch.set(doc(collection(db,"activities")),{type:"시스템 변경 이력",auditAction:action,auditKind:kind,auditTarget:target,auditTargetId:ref.id,memo:details.join("\n")||"변경 내용 없음",actorUid:state.user.uid,actorName:state.staff?.name||state.user.email,createdAt:serverTimestamp()});
+ await batch.commit();return ref;
+}
 function sellerModal(item=null){
  if(state.demo){notify("미리보기에서는 저장할 수 없습니다. Firebase 연결 후 이용해주세요.");return;}
  const statusOptions=[["","미설정"],["활성","활성"],["협의 중","협의 중"],["재접촉 필요","재접촉 필요"],["보류","보류"],["거래 종료","거래 종료"]];
@@ -485,8 +500,8 @@ function sellerModal(item=null){
      cycleDays:Math.max(1,Number(data.cycleDays)||30),updatedAt:serverTimestamp()
     };
     if(!record.name)throw new Error("셀러명을 입력해주세요.");
-    if(item)await updateDoc(doc(db,"sellers",item.id),record);
-    else await addDoc(collection(db,"sellers"),{...record,createdAt:serverTimestamp()});
+    if(item)await auditedWrite("sellers",item.id,record,item);
+    else await auditedWrite("sellers",null,{...record,createdAt:serverTimestamp()});
    });
  $("#modal").classList.add("seller-editor-modal");
 }
@@ -571,8 +586,8 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
   const duplicate=state.buys.some(b=>b.id!==item?.id&&b.status!=="취소"&&(b.sellerId===seller.id||String(b.sellerName||"").trim()===seller.name.trim())&&productCanonicalName(b.product||b.productName||"",state.products)===prod.name&&b.startDate===data.startDate&&b.endDate===data.endDate);
    const unchanged=Boolean(item&&item.sellerId===seller.id&&originalProductUnchanged&&item.startDate===data.startDate&&item.endDate===data.endDate&&item.status!=="취소");
    if(duplicate&&!unchanged&&data.status!=="취소")throw new Error("동일한 셀러·상품·기간의 공구가 이미 등록되어 있습니다. 기존 일정을 확인해주세요.");
-   if(item)await updateDoc(doc(db,"groupbuys",item.id),record);
-  else await addDoc(collection(db,"groupbuys"),{...record,source:"manual",createdByUid:state.user.uid,createdByName:state.staff?.name||state.user.email,createdAt:serverTimestamp()});
+   if(item)await auditedWrite("groupbuys",item.id,record,item);
+  else await auditedWrite("groupbuys",null,{...record,source:"manual",createdByUid:state.user.uid,createdByName:state.staff?.name||state.user.email,createdAt:serverTimestamp()});
  });
  $("#modal").classList.add("buy-editor-modal");
  if(item?.id){
@@ -589,7 +604,7 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
    const controls=[...actions.querySelectorAll("button"),$("#close-modal")].filter(Boolean);
    const previous=controls.map(b=>b.disabled);controls.forEach(b=>b.disabled=true);
    try{
-    await updateDoc(doc(db,"groupbuys",item.id),{deleted:true,deletedAt:serverTimestamp(),deletedByUid:state.user.uid,deletedByName:state.staff?.name||state.user.email,updatedAt:serverTimestamp()});
+    await auditedWrite("groupbuys",item.id,{deleted:true,deletedAt:serverTimestamp(),deletedByUid:state.user.uid,deletedByName:state.staff?.name||state.user.email,updatedAt:serverTimestamp()},item,"삭제");
     modalSaving=false;closeModal();notify("일정이 삭제되었습니다.");
    }catch(err){
     const feedback=$("#modal-save-feedback");if(feedback)feedback.textContent="일정을 삭제하지 못했습니다. 권한 또는 연결 상태를 확인해주세요.";
@@ -707,7 +722,7 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
    const record={name,channel:handle,instagramId:handle.replace(/^@/,""),instagramUrl:handle?"https://www.instagram.com/"+encodeURIComponent(handle.replace(/^@/,""))+"/":"",
      followerCountLatestRecorded:$m("new-seller-followers").value?Number($m("new-seller-followers").value):null,
      contact:$m("new-seller-contact").value.trim(),cycleDays:30,note:"",createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
-   const ref=await addDoc(collection(db,"sellers"),record);
+   const ref=await auditedWrite("sellers",null,record);
    sellerMap.set(ref.id,{id:ref.id,...record});
    sellerSearchChoices.push({id:ref.id,name,search:[record.instagramId,record.channel,record.instagramUrl].filter(Boolean).join(" ")});
    sellerSearchChoices.sort((a,b)=>cmp(a.name,b.name));
@@ -725,7 +740,7 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
   const dup=products.get(canonical);if(dup){chooseProduct(dup.id);$m("create-product").classList.add("hidden");notify("기존 상품에 연결했습니다.");return;}
   button.disabled=true;
   try{
-   const result=await addDoc(collection(db,"products"),{standardName:name,aliases:[],source:"manual",createdByUid:state.user.uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+   const result=await auditedWrite("products",null,{standardName:name,aliases:[],source:"manual",createdByUid:state.user.uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
    const choice={id:result.id,name,search:""};products.set(name,choice);productById.set(choice.id,choice);productSearchChoices.push(choice);productSearchChoices.sort((a,b)=>cmp(a.name,b.name));chooseProduct(choice.id);
    $m("create-product").classList.add("hidden");
    notify("상품이 등록되었습니다. 공구 입력을 이어서 진행하세요.");
@@ -1260,8 +1275,8 @@ function productModal(product=null){
    supplier:data.supplier.trim(),productUrl:data.productUrl.trim(),notes:data.notes.trim(),
    updatedAt:serverTimestamp(),updatedByUid:state.user.uid,
    updatedByName:state.staff?.name||state.user.email};
-  if(product)await updateDoc(doc(db,"products",product.id),record);
-  else await addDoc(collection(db,"products"),{...record,source:"manual",active:true,
+  if(product)await auditedWrite("products",product.id,record,product);
+  else await auditedWrite("products",null,{...record,source:"manual",active:true,
     createdAt:serverTimestamp(),createdByUid:state.user.uid});
  });
 }
@@ -1274,10 +1289,10 @@ function setProductActive(id,active){
   "‘"+label+"’ 상품을 다시 목록에 표시할까요?":
   "‘"+label+"’ 상품을 보관 처리할까요? 기존 공구 거래 이력은 그대로 유지됩니다.";
  if(!confirm(message))return;
- updateDoc(doc(db,"products",id),{
+ auditedWrite("products",id,{
   active,updatedAt:serverTimestamp(),updatedByUid:state.user.uid,
   updatedByName:state.staff?.name||state.user.email
- }).then(()=>notify(active?"상품이 복원되었습니다.":"상품이 보관되었습니다."))
+ },product,active?"복원":"보관").then(()=>notify(active?"상품이 복원되었습니다.":"상품이 보관되었습니다."))
  .catch(e=>notify("변경 실패: "+e.message));
 }
 function productMasterGroups(){
@@ -1289,11 +1304,11 @@ function productGroupToggle(canonical,active){
  if(!group)return notify("상품을 찾을 수 없습니다.");
  const message=active?("휴지통의 ‘"+canonical+"’ 상품을 복원할까요?"):("‘"+canonical+"’ 상품을 휴지통으로 이동할까요? 상품 정보와 기존 공구 이력은 삭제되지 않으며 언제든 복원할 수 있습니다.");
  if(!confirm(message))return;
- Promise.all(group.members.map(p=>updateDoc(doc(db,"products",p.id),{
+ Promise.all(group.members.map(p=>auditedWrite("products",p.id,{
   active,deletedAt:active?null:serverTimestamp(),deletedByUid:active?null:state.user.uid,
   updatedAt:serverTimestamp(),updatedByUid:state.user.uid,
   updatedByName:state.staff?.name||state.user.email
- }))).then(()=>notify(active?"상품이 복원되었습니다.":"상품을 휴지통으로 이동했습니다."))
+ },p,active?"복원":"삭제"))).then(()=>notify(active?"상품이 복원되었습니다.":"상품을 휴지통으로 이동했습니다."))
   .catch(e=>notify("상품 상태 변경 중 오류: "+e.message));
 }
 // The display family is separate from original products and groupbuy history.
@@ -1341,7 +1356,7 @@ function productFamilyModal(canonical){
     updatedByUid:state.user.uid,updatedByName:state.staff?.name||state.user.email};
    if(p.id===primaryId)record.aliases=[...new Set([...(p.aliases||[]),...group.aliases]
     .map(x=>String(x||"").trim()).filter(x=>x&&x!==masterProductName(p)))];
-   return updateDoc(doc(db,"products",p.id),record);
+   return auditedWrite("products",p.id,record,p,"통합");
   }));
  });
  const submit=$("#modal-form button[type=submit]");
@@ -1354,10 +1369,10 @@ function productFamilyModal(canonical){
   if(!confirm("‘"+original+"’ 상품을 ‘"+canonical+"’ 묶음에서 분리할까요? 과거 공구 기록은 그대로 유지됩니다."))return;
   button.disabled=true;
   try{
-   await updateDoc(doc(db,"products",product.id),{
+   await auditedWrite("products",product.id,{
     groupName:original,groupOverride:true,updatedAt:serverTimestamp(),
     updatedByUid:state.user.uid,updatedByName:state.staff?.name||state.user.email
-   });
+   },product,"분리");
    closeModal();notify("상품 구성을 분리했습니다.");
   }catch(err){notify("분리 실패: "+(err?.message||"다시 시도해주세요."));button.disabled=false;}
  }));
@@ -2352,6 +2367,13 @@ function activityPage(){
   '<p class="panel-description">누가 어떤 셀러에게 연락하거나 업무를 처리했는지 확인할 수 있습니다.</p>'
   +toolbar+table(["일시","셀러","활동 유형","기록 내용","담당자","다음 연락일"],rows,{key:["activity",state.activitySearch,state.activityType,state.activityPage],label:"활동 기록",empty:"조건에 맞는 활동 기록이 없습니다."})+pagination)+'</div>';
 }
+function auditPage(){
+ if(state.demo||state.staff?.role!=="admin")return wrap("접근 제한","<p>대표 관리자 계정만 변경 이력을 확인할 수 있습니다.</p>");
+ const all=state.auditLogs||[];
+ const kinds={sellers:"셀러",groupbuys:"공구 일정",products:"상품"};
+ const rows=all.map(a=>'<tr><td>'+h(dt(a.createdAt))+'</td><td>'+h(a.actorName||"—")+'</td><td>'+h(kinds[a.auditKind]||a.auditKind)+'</td><td><strong>'+h(a.auditTarget||"—")+'</strong></td><td><span class="status">'+h(a.auditAction||"—")+'</span></td><td style="white-space:pre-wrap;min-width:220px">'+h(a.memo||"—")+'</td></tr>');
+ return wrap("변경 이력 · "+all.length+"건",'<p class="panel-description">기능 적용 이후 등록·수정·삭제 이력을 최신순으로 확인합니다. 연락처 및 메모 등은 변경 여부만 기록합니다.</p>'+table(["일시","작업자","구분","대상","작업","변경 내용"],rows,{key:["audit"],label:"변경 이력",empty:"아직 기록된 변경 이력이 없습니다."}));
+}
 function importerPage(){
  if(state.demo||state.staff?.role!=="admin")return wrap("접근 제한","<p>관리자 계정만 백업과 데이터 복원을 사용할 수 있습니다.</p>");
  return wrap("백업 및 안전 복원",
@@ -2426,8 +2448,8 @@ function render(){
  if(!state.user)return;
  lastRenderedLocalDate=todayLocal();
  if(state.page==="productInsights"){state.page="products";state.productView="insights";}
- const views={dashboard:["대시보드","","",dashboard],sellers:["셀러 관리","SELLER DATABASE","전체 셀러와 공구·연락 이력",sellersPage],schedule:["공구 일정","GROUPBUY SCHEDULE","공구 일정과 운영 상태",schedulePage],reminders:["리마인드","FOLLOW UP","연락 기록이 남기 전까지 미처리 알림 유지",reminderPage],activity:["활동 기록","ACTIVITY LOG","팀원들의 연락과 영업 활동",activityPage],products:["상품 관리","","상품 등록·수정·복원",productWorkspacePage],productInsights:["상품 관리","","상품 등록·수정·복원",productWorkspacePage],import:["백업","","초기 데이터 보관 및 복원",importerPage],opportunities:["재접촉 대상","","최근 공구 이력을 기반으로 검토할 셀러",opportunitiesPage],sellerDetail:["셀러 상세","","",sellerDetailPage]};
- if(!Object.prototype.hasOwnProperty.call(views,state.page))state.page="dashboard";
+ const views={audit:["변경 이력","","",auditPage],dashboard:["대시보드","","",dashboard],sellers:["셀러 관리","SELLER DATABASE","전체 셀러와 공구·연락 이력",sellersPage],schedule:["공구 일정","GROUPBUY SCHEDULE","공구 일정과 운영 상태",schedulePage],reminders:["리마인드","FOLLOW UP","연락 기록이 남기 전까지 미처리 알림 유지",reminderPage],activity:["활동 기록","ACTIVITY LOG","팀원들의 연락과 영업 활동",activityPage],products:["상품 관리","","상품 등록·수정·복원",productWorkspacePage],productInsights:["상품 관리","","상품 등록·수정·복원",productWorkspacePage],import:["백업","","초기 데이터 보관 및 복원",importerPage],opportunities:["재접촉 대상","","최근 공구 이력을 기반으로 검토할 셀러",opportunitiesPage],sellerDetail:["셀러 상세","","",sellerDetailPage]};
+ if(!Object.prototype.hasOwnProperty.call(views,state.page)||(state.page==="audit"&&(state.demo||state.staff?.role!=="admin")))state.page="dashboard";
  if(composingSearch?.isConnected&&lastMotionPage===state.page)return;
  const previousPage=lastMotionPage,previousView=lastMotionView,nextView=motionViewKey(state);
  const pageChanged=previousPage!==state.page,viewChanged=previousView!==nextView;
@@ -2445,6 +2467,7 @@ function render(){
  $("#dashboard-quick-activity").onclick=()=>activityModal();
  const crumb=$("#breadcrumb-page");if(crumb)crumb.textContent=title;
  $("#today").textContent=todayLocal();
+ $("#add-button").classList.toggle("hidden",state.page==="audit");
  $("#add-button").textContent=state.page==="dashboard"||state.page==="schedule"?"+ 공구 등록":state.page==="activity"||state.page==="reminders"?"+ 활동 기록":state.page==="import"?"대시보드":state.page==="sellerDetail"?"셀러 목록":state.page==="products"?"+ 상품 등록":state.page==="productInsights"?"상품 관리":state.page==="opportunities"||state.page==="proposals"?"셀러 보기":"+ 셀러 등록";
  $("#add-button").onclick=state.page==="dashboard"||state.page==="schedule"?()=>openBuyModalSafely():state.page==="activity"||state.page==="reminders"?()=>activityModal():state.page==="products"?()=>productModal():state.page==="productInsights"?()=>{state.page="products";render();}:state.page==="import"?()=>{state.page="dashboard";render();}:state.page==="sellerDetail"||state.page==="opportunities"||state.page==="proposals"?()=>{state.page="sellers";render();}:()=>sellerModal();
  document.querySelectorAll("[data-page]").forEach(el=>{const active=el.dataset.page===state.page;el.classList.toggle("active",active);if(active)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});
