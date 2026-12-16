@@ -3879,3 +3879,61 @@
   background:none;border:0;color:#12647e;font-size:12px;font-weight:650;cursor:pointer;
  }
 }
+
+/* Daily operator workflow: consistent calendar controls, compact form search and recovery. */
+#app #page-body .ops-schedule-main .cal-week-connected>.cal-bg-day[data-calendar-date]>.cal-date-head{
+ padding-right:32px!important;gap:3px;justify-content:space-between;
+}
+#app #page-body .ops-schedule-main .cal-week-connected>.cal-date-register{
+ z-index:2;align-self:center;justify-self:end;display:grid;place-items:center;
+ margin:0 3px 0 0;width:28px;height:32px;min-width:28px;padding:0;
+ border:0;border-radius:5px;background:transparent;color:#12647e;font-size:20px;line-height:1;touch-action:manipulation;
+}
+#app #page-body .ops-schedule-main .cal-week-connected>.cal-date-register:hover,
+#app #page-body .ops-schedule-main .cal-week-connected>.cal-date-register:focus-visible{
+ background:#fff;outline:1px solid #4487a0;outline-offset:0;
+}
+#app #page-body .ops-schedule-main .cal-date-head small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .schedule-day-panel{margin-top:20px;padding:16px;border:1px solid #dce5e9;border-radius:8px;background:#fff;scroll-margin-top:calc(var(--s2h-layout-header,64px) + 16px)}
+#app .schedule-day-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid #e4eaed}
+#app .schedule-day-head>div,#app .schedule-day-row>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+#app .schedule-day-head strong{font-size:15px;color:#25343b}
+#app .schedule-day-head small,#app .schedule-day-row small{font-size:12px;color:#586c76}
+#app .schedule-day-list{max-height:420px;overflow:auto}
+#app .schedule-day-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #e7edf0}
+#app .schedule-day-row strong,#app .schedule-day-row span{overflow-wrap:anywhere;font-size:13px}
+#app .schedule-day-row button{white-space:nowrap;min-height:34px}
+#app .schedule-day-head button{white-space:nowrap;min-height:38px}
+#app .completed-notice-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:9px;padding:10px 0;border-bottom:1px solid #e8edf0}
+#app .completed-notice-row>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+#app .completed-notice-row strong,#app .completed-notice-row span{font-size:12px}
+#app .completed-notice-row small{font-size:11px;color:#506570;white-space:pre-wrap;overflow-wrap:anywhere}
+#app .completed-notice-row button{white-space:nowrap;min-height:32px;font-size:11px}
+#modal .combo-option{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
+#modal .combo-option>span{min-width:0;overflow-wrap:anywhere}
+#modal .combo-option>small{font-size:11px;color:#536c78;white-space:nowrap;font-weight:500}
+#modal .activity-seller-search-note{display:block;margin-top:6px;font-size:11px;color:#536c78}
+#seller-detail-modal .seller-profile-stats{grid-template-columns:repeat(6,minmax(0,1fr))}
+#seller-detail-modal .seller-stats-note{font-size:11px;color:#536670;margin:-8px 0 14px}
+#app [data-reset-filter]{white-space:nowrap;flex:0 0 auto;min-height:34px}
+@media(max-width:760px){
+ #seller-detail-modal .seller-profile-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #seller-detail-modal .seller-profile-stats .seller-profile-item:last-child{grid-column:auto}
+ #app .schedule-day-panel{padding:12px}
+ #app .schedule-day-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+ #app .schedule-day-row>button{grid-column:2;grid-row:2;justify-self:end}
+ #app .schedule-day-row>div{grid-row:1 / span 2}
+ #app .schedule-day-row .status{justify-self:end}
+ #modal .combo-option small{max-width:44%;overflow:hidden;text-overflow:ellipsis}
+}
+
+#app .schedule-calendar-back{display:inline-block;padding:5px 0;margin-bottom:9px;background:none;border:0;color:#12647e;font-size:12px;font-weight:650;text-align:left}
+
+#app .reminder-review-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0 15px;border-bottom:1px solid #e3e9ec}
+#app .reminder-review-tools input{min-width:210px;flex:1;padding:10px 12px;border:1px solid #d2dce1;border-radius:6px;background:#fff;color:#25343b;font-size:13px}
+#app .reminder-review-filters{display:flex;flex-wrap:wrap;gap:6px}
+#app .reminder-review-filters button.selected{color:#12647e;border-color:#12647e;background:#edf7fa}
+@media(max-width:760px){#app .reminder-review-tools input{width:100%;min-width:0}#app .reminder-review-filters{width:100%}#app .reminder-review-filters button{flex:1;white-space:nowrap;padding-inline:7px}}
+
+#app .schedule-day-event{margin:2px 0 0;color:#40515a;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+#app .schedule-day-event strong{font-size:11px;color:#12647e;font-weight:650}

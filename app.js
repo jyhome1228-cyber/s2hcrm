@@ -38,14 +38,26 @@ function navigateTo(page){
  if(navigationPending||buyModalPending||modalSaving)return;
  navigationPending=true;
  showLoading("화면을 준비하고 있습니다");
- setTimeout(()=>{try{state.page=page;state.search=page==="sellers"?state.search:"";render();}finally{navigationPending=false;hideLoading();}},15);
+ setTimeout(()=>{try{state.page=page;render();}finally{navigationPending=false;hideLoading();}},15);
 }
 
-const state = { user: null, staff: null, sellers: [], buys: [], products: [], activities: [], staffUsers: [], dataErrors:{}, page: "dashboard", search: "", activitySearch:"", activityType:"all", activityPage:1, sellerPage:1, sellerPageSize:50, sellerSort:"name", sellerOperationFilter:"all", dashboardTaskFilter:"all", dashboardTaskPage:1, dashboardPanelMode:"tasks", unsubs: [], modalSave: null, demo:false, selectedMonth:null, scheduleView:"list", scheduleStatusFilter:"all", scheduleSort:"start", monthSearch:"", productSearch:"", productStatus:"active", productSort:"name", productView:"list", productPage:1, insightSearch:"", insightSort:"count", insightPage:1, selectedSellerId:null, expandedReminderId:null, reminderCopied:{}, expandedCalendarWeeks:{}, calendarMode:"month", weekStart:null, calendarSelectedDate:null };
+const state = { user: null, staff: null, sellers: [], buys: [], products: [], activities: [], staffUsers: [], dataErrors:{}, page: "dashboard", search: "", activitySearch:"", activityType:"all", activityPage:1, auditSearch:"", auditKind:"all", auditPage:1, sellerPage:1, sellerPageSize:50, sellerSort:"name", sellerOperationFilter:"all", dashboardTaskFilter:"all", dashboardTaskPage:1, dashboardPanelMode:"tasks", unsubs: [], modalSave: null, demo:false, selectedMonth:null, scheduleView:"list", scheduleStatusFilter:"all", scheduleSort:"start", monthSearch:"", productSearch:"", productStatus:"active", productSort:"name", productView:"list", productPage:1, insightSearch:"", insightSort:"count", insightPage:1, selectedSellerId:null, expandedReminderId:null, reminderSearch:"", reminderFilter:"all", reminderPage:1, reminderCopied:{}, expandedCalendarWeeks:{}, calendarMode:"month", weekStart:null, calendarSelectedDate:null };
 const todayLocal = () => new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const datePlus = (value, days) => { const [y,m,d]=value.split("-").map(Number); const x=new Date(Date.UTC(y,m-1,d+days));return x.toISOString().slice(0,10); };
 const daysBetween = (a,b) => Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const h = (value) => String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function searchMatches(query,values){
+ const norm=v=>String(v??"").normalize("NFKC").toLocaleLowerCase().trim();
+ const compact=v=>norm(v).replace(/[\s@._()·-]+/g,"");
+ const q=norm(query);
+ if(!q)return true;
+ const terms=values.map(norm),packed=terms.map(compact);
+ if(terms.some(v=>v.includes(q)))return true;
+ const key=compact(q);
+ if(key&&packed.some(v=>v.includes(key)))return true;
+ return q.split(/\s+/).every(token=>terms.some(v=>v.includes(token))||
+  (compact(token)&&packed.some(v=>v.includes(compact(token)))));
+}
 function instagramLink(rawValue){
  const raw=String(rawValue||"").trim();
  if(!raw||raw==="-")return "-";
@@ -175,6 +187,8 @@ function start() {
 function clearListeners(){
  closeWorkAlerts();state.unsubs.forEach(fn=>fn());state.unsubs=[];
  state.user=null;state.staff=null;state.demo=false;state.page="dashboard";state.selectedSellerId=null;
+ Object.assign(state,{search:"",sellerOperationFilter:"all",sellerPage:1,monthSearch:"",scheduleStatusFilter:"all",productSearch:"",productStatus:"active",productPage:1,insightSearch:"",insightPage:1,activitySearch:"",activityType:"all",activityPage:1,auditSearch:"",auditKind:"all",auditPage:1,reminderSearch:"",reminderFilter:"all",reminderPage:1,expandedReminderId:null,reminderCopied:{},calendarSelectedDate:null,selectedMonth:null,weekStart:null,dashboardPanelMode:"tasks",dashboardTaskFilter:"all",dashboardTaskPage:1,expandedCalendarWeeks:{}});
+ sellerPopupSnapshot=null;
  lastMotionView="";lastMotionPage="";composingSearch=null;clearTimeout(searchRenderTimer);
  state.sellers=[];state.buys=[];state.products=[];state.activities=[];state.auditLogs=[];state.staffUsers=[];state.dataErrors={};
  reminderCache=null;workAlertsCache=null;workAlertEffectShown=false;
@@ -182,7 +196,7 @@ function clearListeners(){
  clearTimeout(toastTimer);$("#toast")?.classList.add("hidden");
  $("#modal")?.classList.add("hidden");$("#seller-detail-modal")?.classList.add("hidden");
  $("#modal-fields").innerHTML="";$("#seller-detail-modal-body").innerHTML="";
- state.modalSave=null;modalDirty=false;currentSellerPopupId=null;sellerPopupReturnFocus=null;sellerPopupReturnToList=null;lastModalFocus=null;pendingEventCompletions.clear();
+ state.modalSave=null;modalDirty=false;currentSellerPopupId=null;sellerPopupReturnFocus=null;sellerPopupReturnToList=null;lastModalFocus=null;modalBackStack.length=0;pendingEventCompletions.clear();
  document.body.classList.remove("s2h-modal-open","seller-popup-open");
 }
 $("#login-form").addEventListener("submit",async e=>{
@@ -242,6 +256,21 @@ document.addEventListener("keydown",event=>{
  if(event.shiftKey&&(document.activeElement===first||!active.contains(document.activeElement))){event.preventDefault();last.focus();}
  else if(!event.shiftKey&&(document.activeElement===last||!active.contains(document.activeElement))){event.preventDefault();first.focus();}
 });
+window.addEventListener("beforeunload",event=>{
+ const save=$("#modal-form button[type=submit]");
+ if(modalSaving||(modalDirty&&!$("#modal").classList.contains("hidden")&&save&&!save.classList.contains("hidden"))){
+  event.preventDefault();event.returnValue="";
+ }
+});
+function beginInlineSave(button){
+ if(modalSaving)return null;
+ modalSaving=true;
+ const controls=[button,$("#modal-form button[type=submit]"),$("#close-modal"),$("#cancel-modal")].filter(Boolean);
+ const previous=controls.map(control=>control.disabled);
+ controls.forEach(control=>control.disabled=true);
+ const label=button.textContent;button.textContent="등록 중...";
+ return ()=>{modalSaving=false;controls.forEach((control,i)=>control.disabled=previous[i]);button.textContent=label;};
+}
 function requestCloseModal(){
  if(modalSaving)return;
  const submit=$("#modal-form button[type=submit]");
@@ -262,8 +291,8 @@ $("#seller-detail-modal").addEventListener("click",event=>{if(event.target===$("
 // Backdrop clicks must not dismiss a form while the operator is registering or editing data.
 $("#modal").addEventListener("click",e=>{if(e.target===$("#modal"))e.preventDefault();});
 document.querySelectorAll("[data-page]").forEach(btn=>btn.addEventListener("click",()=>{clearSellerLink();navigateTo(btn.dataset.page);}));
-$("#home-logo").addEventListener("click",()=>{clearSellerLink();state.page="dashboard";state.selectedMonth=todayLocal().slice(0,7);state.weekStart=null;state.search="";render();window.scrollTo?.({top:0,behavior:"smooth"});});
-$("#global-seller-search")?.addEventListener("click",()=>{clearSellerLink();state.page="sellers";state.search="";state.sellerPage=1;render();$("#seller-search")?.focus({preventScroll:true});});
+$("#home-logo").addEventListener("click",()=>{clearSellerLink();state.page="dashboard";state.selectedMonth=todayLocal().slice(0,7);state.weekStart=null;state.calendarSelectedDate=null;render();window.scrollTo?.({top:0,behavior:"smooth"});});
+$("#global-seller-search")?.addEventListener("click",()=>{clearSellerLink();state.page="sellers";state.search="";state.sellerOperationFilter="all";state.sellerPage=1;render();$("#seller-search")?.focus({preventScroll:true});});
 $("#add-button").onclick=()=>state.page==="schedule"?openBuyModalSafely():sellerModal();
 $("#modal-form").addEventListener("submit",async e=>{
  e.preventDefault();
@@ -344,6 +373,26 @@ window.addEventListener("resize",()=>closeStyledSelect(true));
 document.addEventListener("scroll",e=>{if(activeSelectMenu&&e.target!==activeSelectMenu.menu&&!activeSelectMenu.menu.contains(e.target))closeStyledSelect();},true);
 
 let lastModalFocus=null;
+const modalBackStack=[];
+function modalScrollState(){
+ return {top:$("#modal-fields").scrollTop,table:$("#modal-fields .table-wrap")?.scrollTop||0,left:$("#modal-fields .table-wrap")?.scrollLeft||0};
+}
+function restoreModalScroll(saved){
+ if(!saved)return;
+ requestAnimationFrame(()=>{
+  if($("#modal").classList.contains("hidden"))return;
+  $("#modal-fields").scrollTop=saved.top;
+  const table=$("#modal-fields .table-wrap");
+  if(table){table.scrollTop=saved.table;table.scrollLeft=saved.left;}
+ });
+}
+function modalChild(open,back){
+ if(modalSaving)return;
+ const previous=$("#modal-fields").firstElementChild,origin=lastModalFocus;
+ modalBackStack.push(()=>{back();if(origin?.isConnected&&!$("#modal").classList.contains("hidden"))lastModalFocus=origin;});
+ try{open();if($("#modal-fields").firstElementChild===previous)modalBackStack.pop();}
+ catch(error){modalBackStack.pop();back();notify("화면을 열지 못했습니다: "+(error?.message||"다시 시도해주세요."));}
+}
 function openModal(title,fields,save){
  if(modalSaving)return;
  closeStyledSelect();
@@ -352,7 +401,7 @@ function openModal(title,fields,save){
  $("#modal").classList.remove("buy-editor-modal","prep-modal","seller-editor-modal");
  $("#modal-form [data-buy-delete]")?.remove();
  $("#modal-title").textContent=title;
- $("#cancel-modal").textContent="취소";
+ $("#cancel-modal").textContent=modalBackStack.length?"이전 화면":"취소";
  $("#modal-fields").innerHTML='<div class="modal-fields">'+fields+'</div><div id="modal-save-feedback" class="modal-save-feedback" role="alert"></div>';
  const submit=$("#modal-form button[type=submit]");
  if(submit){submit.classList.remove("hidden");submit.disabled=false;submit.textContent="저장";}
@@ -367,7 +416,7 @@ function openModal(title,fields,save){
   first?.focus({preventScroll:true});
  });
 }
-function closeModal(restoreFocus=true){
+function closeModal(restoreFocus=true,returnToParent=true){
  if(modalSaving)return;
  closeStyledSelect();
  $("#modal").classList.add("hidden");$("#modal").classList.remove("buy-editor-modal","prep-modal","seller-editor-modal");document.body.classList.remove("s2h-modal-open");
@@ -375,6 +424,7 @@ function closeModal(restoreFocus=true){
  state.modalSave=null;modalDirty=false;$("#modal-form").reset();
  const target=lastModalFocus;
  lastModalFocus=null;
+ if(returnToParent&&modalBackStack.length){const back=modalBackStack.pop();back();return;}
  if(restoreFocus&&target?.isConnected)requestAnimationFrame(()=>target.focus({preventScroll:true}));
 }
 function preflightModal(buyId){
@@ -502,6 +552,18 @@ function sellerModal(item=null){
      cycleDays:Math.max(1,Number(data.cycleDays)||30),updatedAt:serverTimestamp()
     };
     if(!record.name)throw new Error("셀러명을 입력해주세요.");
+    if(record.followerCountLatestRecorded!==null&&(!Number.isInteger(record.followerCountLatestRecorded)||record.followerCountLatestRecorded<0))throw new Error("팔로워 수는 0 이상의 정수로 입력해주세요.");
+    const identityChanged=!item||record.channel!==String(item.channel||item.instagramId||"").trim()||record.instagramUrl!==String(item.instagramUrl||"").trim();
+    if(identityChanged){
+     const fromChannel=instagramIdentity(record.channel),fromUrl=instagramIdentity(record.instagramUrl);
+     if(record.channel&&!fromChannel)throw new Error("인스타그램 계정명을 확인해주세요.");
+     if(record.instagramUrl&&!fromUrl)throw new Error("인스타그램 프로필 주소를 확인해주세요.");
+     if(fromChannel&&fromUrl&&fromChannel!==fromUrl)throw new Error("계정명과 인스타그램 URL이 서로 다릅니다.");
+     const identity=fromChannel||fromUrl;
+     const oldIdentity=[item?.instagramId,item?.channel,item?.instagramUrl].map(instagramIdentity).find(Boolean)||"";
+     if(identity&&identity!==oldIdentity&&state.sellers.some(s=>s.id!==item?.id&&[s.instagramId,s.channel,s.instagramUrl].some(v=>instagramIdentity(v)===identity)))throw new Error("동일한 인스타그램 계정이 이미 등록되어 있습니다. 기존 셀러 정보를 확인해주세요.");
+     record.instagramId=identity;
+    }
     if(item)await auditedWrite("sellers",item.id,record,item);
     else await auditedWrite("sellers",null,{...record,createdAt:serverTimestamp()});
    });
@@ -527,7 +589,9 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
  }
  const sellerChoices=[...sellerMap.values()].sort((a,b)=>cmp(a.name,b.name));
  const productChoices=[...products.values()].sort((a,b)=>cmp(a.name,b.name));
- const sellerSearchChoices=sellerChoices.map(x=>({id:x.id,name:x.name,search:[x.instagramId,x.channel,x.instagramUrl].filter(Boolean).join(" ")}));
+ const sellerSearchChoices=sellerChoices.map(x=>({id:x.id,name:x.name,
+  detail:instagramIdentity(x.instagramId)||instagramIdentity(x.instagramUrl)||instagramIdentity(x.channel),
+  search:[x.instagramId,x.channel,x.instagramUrl,x.contact].filter(Boolean).join(" ")}));
  const productSearchChoices=[...productChoices];
  const productById=new Map(productChoices.map(p=>[p.id,p]));
  const originalSeller=sellerMap.get(item?.sellerId||presetSellerId);
@@ -536,7 +600,7 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
  let selectedSellerId=originalSeller?.id||"";
  let selectedProduct=initialProductChoice||null;
  const defaultDate=(state.selectedMonth&&state.selectedMonth!==todayLocal().slice(0,7))?shownMonth()+"-01":todayLocal();
- const defaultStart=item?.startDate||presetDate||defaultDate;
+ const defaultStart=item?.startDate||presetDate||calendarRegistrationDate()||defaultDate;
  const categoryOptions=[["","선택 안 함"],["마이크로","마이크로"],["일반","일반"]];
  const fields=
   '<section class="buy-editor-section full" aria-label="기본 정보"><div class="buy-editor-section-title"><h3>기본 정보</h3><p>셀러 · 상품 · 일정</p>'
@@ -615,10 +679,21 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
  }
  const readinessButton=$("#modal-fields [data-prep-from-editor]");
  if(readinessButton)readinessButton.addEventListener("click",()=>{
-  if(!window.confirm("현재 수정 중 저장하지 않은 내용은 사라집니다. 오픈 준비 체크로 이동할까요?"))return;
-  closeModal();preflightModal(item.id);
+  if(modalDirty&&!window.confirm("현재 수정 중 저장하지 않은 내용은 사라집니다. 오픈 준비 체크로 이동할까요?"))return;
+  modalChild(()=>preflightModal(item.id),()=>{
+   const latest=state.buys.find(b=>b.id===item.id);
+   if(latest)buyModal(latest);else closeModal();
+  });
  });
  const form=$("#modal-form");
+ const startInput=form.elements.namedItem("startDate"),endInput=form.elements.namedItem("endDate");
+ let previousStart=startInput.value;
+ const syncDateRange=()=>{
+  endInput.min=startInput.value||"";
+  if(!item&&startInput.value&&(!endInput.value||endInput.value===previousStart||endInput.value<startInput.value))endInput.value=startInput.value;
+  previousStart=startInput.value;
+ };
+ syncDateRange();startInput.addEventListener("change",syncDateRange);
  const $m=id=>document.getElementById(id);
  const sellerInput=$m("seller-combo"),productInput=$m("product-combo");
  const fieldsValue=(name,value)=>{const el=form.elements.namedItem(name);if(el)el.value=value??"";};
@@ -634,6 +709,7 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
    fieldsValue("instagramUrl",url);
    const category=history.find(b=>b.legacyCategory)?.legacyCategory||"";
    fieldsValue("legacyCategory",category);
+   form.elements.namedItem("legacyCategory")?.dispatchEvent(new Event("change"));
   }
   const info=$m("linked-seller-info");
   info.classList.remove("hidden");
@@ -644,7 +720,7 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
   const changed=selectedSellerId!==id;
   selectedSellerId=id;$m("seller-id").value=id;sellerInput.value=seller.name;
   $m("seller-suggestions").classList.add("hidden");sellerInput.setAttribute("aria-expanded","false");
-  sellerProfile(id,changed);
+  sellerProfile(id,changed||(!item&&id===presetSellerId));
  };
  const chooseProduct=id=>{
   const product=productById.get(id);if(!product)return;
@@ -669,10 +745,12 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
   const show=()=>{
    if(composing)return;
    const word=input.value.trim().toLocaleLowerCase();
-   currentItems=listFn().filter(x=>x.name.toLocaleLowerCase().includes(word)||x.search?.toLocaleLowerCase().includes(word)).slice(0,30);
+   const results=listFn().filter(x=>searchMatches(word,[x.name,x.search]));
+   const exact=x=>Number(String(x.name||"").trim().toLocaleLowerCase()===word||x.detail===word.replace(/^@/,""));
+   currentItems=results.sort((a,b)=>exact(b)-exact(a)).slice(0,30);
    activeIndex=-1;input.removeAttribute("aria-activedescendant");
-   const matches=currentItems.map((x,i)=>'<button type="button" class="combo-option" role="option" aria-selected="false" tabindex="-1" id="'+dropdown.id+'-option-'+i+'" data-combo-index="'+i+'">'+h(x.name)+'</button>').join("");
-   const heading=currentItems.length?matches:'<p class="combo-empty">검색 결과가 없습니다.</p>';
+   const matches=currentItems.map((x,i)=>'<button type="button" class="combo-option" role="option" aria-selected="false" tabindex="-1" id="'+dropdown.id+'-option-'+i+'" data-combo-index="'+i+'"><span>'+h(x.name)+'</span>'+(x.detail?'<small>@'+h(x.detail)+'</small>':"")+'</button>').join("");
+   const heading=currentItems.length?matches+(results.length>30?'<p class="combo-empty">검색 결과 '+results.length+'개 중 30개 · 검색어를 추가해 주세요.</p>':""):'<p class="combo-empty">검색 결과가 없습니다.</p>';
    dropdown.innerHTML=heading+'<button type="button" class="combo-create" data-combo-create>+ 새 '+(input===sellerInput?"셀러":"상품")+' 등록</button>';
    dropdown.classList.remove("hidden");input.setAttribute("aria-expanded","true");
    dropdown.querySelectorAll("[data-combo-index]").forEach(el=>{
@@ -716,21 +794,26 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
   const button=$m("save-new-seller"),name=$m("new-seller-name").value.trim();
   if(button.disabled)return;
   if(!name)return notify("셀러명을 입력해주세요.");
-  const handle=$m("new-seller-handle").value.trim();
-  const dup=[...sellerMap.values()].find(x=>x.name===name||handle&&(x.instagramId===handle.replace(/^@/,"")||x.channel===handle));
-  if(dup)return notify("이미 등록된 셀러입니다. 검색 목록에서 선택해주세요.");
-  button.disabled=true;
+  const rawHandle=$m("new-seller-handle").value.trim(),handle=instagramIdentity(rawHandle);
+  if(rawHandle&&!handle)return notify("인스타그램 프로필 주소 또는 올바른 계정명을 입력해주세요.");
+  const followers=$m("new-seller-followers").value;
+  if(followers&&(!Number.isInteger(Number(followers))||Number(followers)<0))return notify("팔로워 수는 0 이상의 정수로 입력해주세요.");
+  const dup=[...state.sellers,...sellerMap.values()].find(x=>x.name===name||(handle&&[x.instagramId,x.channel,x.instagramUrl].some(v=>instagramIdentity(v)===handle)));
+  if(dup){notify("같은 이름 또는 계정의 셀러가 있습니다. 검색 결과에서 계정을 확인하고 직접 선택해주세요.");return;}
+  const finish=beginInlineSave(button);if(!finish)return;
+  const generation=authGeneration;
   try{
-   const record={name,channel:handle,instagramId:handle.replace(/^@/,""),instagramUrl:handle?"https://www.instagram.com/"+encodeURIComponent(handle.replace(/^@/,""))+"/":"",
-     followerCountLatestRecorded:$m("new-seller-followers").value?Number($m("new-seller-followers").value):null,
+   const record={name,channel:handle,instagramId:handle,instagramUrl:handle?"https://www.instagram.com/"+encodeURIComponent(handle)+"/":"",
+     followerCountLatestRecorded:followers?Number(followers):null,
      contact:$m("new-seller-contact").value.trim(),cycleDays:30,note:"",createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
    const ref=await auditedWrite("sellers",null,record);
+   if(generation!==authGeneration||!button.isConnected)return;
    sellerMap.set(ref.id,{id:ref.id,...record});
-   sellerSearchChoices.push({id:ref.id,name,search:[record.instagramId,record.channel,record.instagramUrl].filter(Boolean).join(" ")});
+   sellerSearchChoices.push({id:ref.id,name,detail:handle,search:[record.instagramId,record.channel,record.instagramUrl,record.contact].filter(Boolean).join(" ")});
    sellerSearchChoices.sort((a,b)=>cmp(a.name,b.name));
    chooseSeller(ref.id);$m("create-seller").classList.add("hidden");
    notify("셀러가 등록되었습니다. 공구 입력을 이어서 진행하세요.");
-  }catch(error){notify("셀러 등록 실패: "+error.message);}finally{button.disabled=false;}
+  }catch(error){if(generation===authGeneration)notify("셀러 등록 실패: "+error.message);}finally{finish();}
  };
  $m("save-new-product").onclick=async()=>{
   const button=$m("save-new-product"),name=$m("new-product-name").value.trim();
@@ -740,28 +823,45 @@ function buyModal(item=null,presetSellerId=null,presetDate=null){
   if(archived){notify("보관 중인 상품입니다. 상품 관리에서 먼저 복원해주세요.");return;}
   const canonical=productCanonicalName(name,state.products);
   const dup=products.get(canonical);if(dup){chooseProduct(dup.id);$m("create-product").classList.add("hidden");notify("기존 상품에 연결했습니다.");return;}
-  button.disabled=true;
+  const finish=beginInlineSave(button);if(!finish)return;
+  const generation=authGeneration;
   try{
    const result=await auditedWrite("products",null,{standardName:name,aliases:[],source:"manual",createdByUid:state.user.uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+   if(generation!==authGeneration||!button.isConnected)return;
    const choice={id:result.id,name,search:""};products.set(name,choice);productById.set(choice.id,choice);productSearchChoices.push(choice);productSearchChoices.sort((a,b)=>cmp(a.name,b.name));chooseProduct(choice.id);
    $m("create-product").classList.add("hidden");
    notify("상품이 등록되었습니다. 공구 입력을 이어서 진행하세요.");
-  }catch(error){notify("상품 등록 실패: "+error.message);}finally{button.disabled=false;}
+  }catch(error){if(generation===authGeneration)notify("상품 등록 실패: "+error.message);}finally{finish();}
  };
- if(selectedSellerId)sellerProfile(selectedSellerId,false);
+ if(selectedSellerId)sellerProfile(selectedSellerId,!item);
 }
 function activityModal(sellerId=null){
  if(state.demo){notify("미리보기에서는 저장할 수 없습니다. Firebase 연결 후 이용해주세요.");return;}
  if(!state.sellers.length){notify("셀러를 먼저 등록해주세요.");return;}
  if(sellerId&&!state.sellers.some(s=>s.id===sellerId))return notify("연락할 셀러를 찾지 못했습니다.");
- const choices=state.sellers.map(s=>[s.id,String(s.name||"셀러 미확인")]).sort((a,b)=>a[1].localeCompare(b[1],"ko-KR",{numeric:true}));
+ const choices=state.sellers.map(s=>({id:s.id,name:String(s.name||"셀러 미확인"),handle:instagramIdentity(s.instagramId)||instagramIdentity(s.instagramUrl)||instagramIdentity(s.channel),search:[s.name,s.instagramId,s.instagramUrl,s.channel,s.contact]})).sort((a,b)=>a.name.localeCompare(b.name,"ko-KR",{numeric:true}));
+ const optionList=(q,selected)=>{
+  const results=choices.filter(s=>s.id===selected||searchMatches(q,s.search));
+  const limited=results.slice(0,50);const picked=results.find(s=>s.id===selected);
+  if(picked&&!limited.some(s=>s.id===picked.id))limited.unshift(picked);
+  return [["","셀러 선택"],...limited.map(s=>[s.id,s.name+(s.handle?" · @"+s.handle:"")])];
+ };
  openModal("연락·영업 활동 기록",
- select("sellerId","셀러",choices,sellerId||choices[0][0])+select("type","활동 유형",[["카카오톡","카카오톡"],["전화","전화"],["DM","DM"],["미팅","미팅"],["이메일","이메일"],["기타","기타"]],"카카오톡")+f("contactOwner","담당자 이름","text",state.staff?.name||"",true)+f("nextFollowUpAt","다음 연락 예정일","date")+textarea("memo","활동 내용 (필수)"),
+ '<label class="full">셀러 검색<input id="activity-seller-search" type="search" placeholder="셀러명, 인스타그램 또는 연락처" autocomplete="off"/><small class="activity-seller-search-note" id="activity-seller-search-note">최대 50명 표시 · 검색어로 더 좁힐 수 있습니다.</small></label>'+
+ select("sellerId","셀러",optionList("",sellerId),sellerId||"")+select("type","활동 유형",[["카카오톡","카카오톡"],["전화","전화"],["DM","DM"],["미팅","미팅"],["이메일","이메일"],["기타","기타"]],"카카오톡")+f("contactOwner","담당자 이름","text",state.staff?.name||"",true)+f("nextFollowUpAt","다음 연락 예정일","date")+textarea("memo","활동 내용 (필수)"),
  async data=>{
  const seller=state.sellers.find(s=>s.id===data.sellerId);
  if(!seller||!data.memo.trim())throw new Error("셀러와 활동 내용을 입력해주세요.");
  if(!data.contactOwner?.trim())throw new Error("담당자 이름을 입력해주세요.");
  await addDoc(collection(db,"activities"),{sellerId:seller.id,sellerName:seller.name,type:data.type,contactOwner:data.contactOwner.trim(),memo:data.memo.trim(),nextFollowUpAt:data.nextFollowUpAt||null,actorUid:state.user.uid,actorName:state.staff?.name||state.user.email,createdAt:serverTimestamp()});
+ });
+ const sellerSelect=$("#modal-fields select[name=sellerId]");
+ $("#activity-seller-search").addEventListener("input",e=>{
+  const selected=sellerSelect.value;
+  const opts=optionList(e.target.value,selected);
+  sellerSelect.innerHTML=opts.map(([id,name])=>'<option value="'+h(id)+'">'+h(name)+'</option>').join("");
+  sellerSelect.value=selected;sellerSelect.dispatchEvent(new Event("change"));
+  $("#activity-seller-search-note").textContent=opts.length-1+"명 표시 · 검색어로 더 좁힐 수 있습니다.";
  });
 }
 function latestBuy(sellerId){
@@ -946,6 +1046,20 @@ function calendarDateLabel(value){
  const week=["일","월","화","수","목","금","토"][new Date(Date.UTC(year,month-1,day)).getUTCDay()];
  return month+"월 "+day+"일 ("+week+")";
 }
+function calendarSelection(weekOnly=state.calendarMode==="week"){
+ const month=shownMonth(),today=todayLocal(),week=activeWeekStart();
+ const first=month+"-01";
+ const end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10);
+ const from=weekOnly?week:weekStartFor(first),to=weekOnly?datePlus(week,6):datePlus(end,6-new Date(end+"T00:00:00Z").getUTCDay());
+ const fallback=weekOnly?(today>=from&&today<=to?today:from):(month===today.slice(0,7)?today:first);
+ const selected=state.calendarSelectedDate||fallback;
+ return selected>=from&&selected<=to?selected:fallback;
+}
+function calendarRegistrationDate(){
+ if(state.page==="dashboard"&&state.dashboardPanelMode==="date")return calendarSelection();
+ if(state.page==="schedule"&&state.scheduleView==="calendar")return calendarSelection();
+ return null;
+}
 function monthGrid(list,options={}){
  const [y,m]=shownMonth().split("-").map(Number);
  const monthStart=shownMonth()+"-01";
@@ -958,7 +1072,7 @@ function monthGrid(list,options={}){
  const today=todayLocal();
  const fallback=options.weekOnly?(today>=firstWeekStart&&today<=lastWeekEnd?today:firstWeekStart):(today.slice(0,7)===shownMonth()?today:monthStart);
  const requested=state.calendarSelectedDate||fallback;
- const selectedDate=options.selectDates&&state.dashboardPanelMode==="date"?
+ const selectedDate=options.selectDates&&(state.page==="schedule"||state.dashboardPanelMode==="date")?
   (requested>=firstWeekStart&&requested<=lastWeekEnd?requested:fallback):null;
  let previousLocalLanes=new Map();
  const weekCount=Math.round(daysBetween(firstWeekStart,lastWeekEnd)+1)/7;
@@ -1087,31 +1201,33 @@ function eventNoticeKey(buy){
 function isEventNoticeOpen(buy){
  return Boolean(String(buy.event||"").trim())&&buy.eventNoticeCompletedKey!==eventNoticeKey(buy);
 }
-async function completeEventNotice(id,button){
+async function completeEventNotice(id,button,reopen=false){
  if(state.demo||!state.user)return notify("로그인 후 이벤트 완료 처리를 이용해주세요.");
  const buy=state.buys.find(b=>b.id===id);
- if(!buy||!isEventNoticeOpen(buy)||pendingEventCompletions.has(id))return;
- if(!window.confirm("이벤트 공지를 완료 처리하시겠습니까? 공구 및 이벤트 원본은 유지됩니다."))return;
+ if(!buy||!String(buy.event||"").trim()||pendingEventCompletions.has(id))return;
+ if(reopen?isEventNoticeOpen(buy):!isEventNoticeOpen(buy))return;
+ if(!window.confirm(reopen?"완료한 이벤트 공지를 다시 표시할까요?":"이벤트 공지를 완료 처리하시겠습니까? 공구 및 이벤트 원본은 유지됩니다."))return;
  const generation=authGeneration;
  pendingEventCompletions.add(id);
  button.disabled=true;button.textContent="처리 중";
- const record={eventNoticeCompletedKey:eventNoticeKey(buy),eventNoticeCompletedAt:serverTimestamp(),
+ const record=reopen?{eventNoticeCompletedKey:null,eventNoticeCompletedAt:null,eventNoticeCompletedByUid:null,eventNoticeCompletedByName:null}:
+ {eventNoticeCompletedKey:eventNoticeKey(buy),eventNoticeCompletedAt:serverTimestamp(),
   eventNoticeCompletedByUid:state.user.uid,eventNoticeCompletedByName:state.staff?.name||state.user.email};
  try{
-  await auditedWrite("groupbuys",id,record,buy,"이벤트 공지 완료");
+  await auditedWrite("groupbuys",id,record,buy,reopen?"이벤트 공지 재표시":"이벤트 공지 완료");
   if(generation!==authGeneration)return;
   // Reflect acknowledged data even if the live snapshot arrives slightly later.
   state.buys=state.buys.map(b=>b.id===id?{...b,eventNoticeCompletedKey:record.eventNoticeCompletedKey}:b);
-  notify("이벤트 공지를 완료했습니다.");
+  notify(reopen?"이벤트 공지를 다시 표시했습니다.":"이벤트 공지를 완료했습니다.");
  }catch(error){
-  if(generation===authGeneration)notify("완료 처리 실패: "+(error?.message||"다시 시도해주세요."));
+  if(generation===authGeneration)notify("공지 상태 변경 실패: "+(error?.message||"다시 시도해주세요."));
  }finally{
   if(generation===authGeneration){pendingEventCompletions.delete(id);render();}
  }
 }
 function dashboard(){
  const today=todayLocal(),rem=reminders();
- const valid=state.buys.filter(b=>b.status!=="취소"&&b.startDate&&b.endDate);
+ const valid=state.buys.filter(b=>b.status!=="취소"&&b.startDate&&b.endDate&&b.startDate<=b.endDate);
  const running=valid.filter(b=>b.startDate<=today&&b.endDate>=today);
  const opening=valid.filter(b=>b.startDate===today);
  const upcoming=valid.filter(b=>b.startDate>today).sort((a,b)=>a.startDate.localeCompare(b.startDate));
@@ -1203,13 +1319,15 @@ function dashboard(){
    +'<small>'+h(b.startDate.slice(5).replace("-","."))+' ~ '+h(b.endDate.slice(5).replace("-","."))+'</small>'
    +'<p class="dashboard-event-copy">'+h(String(b.event).trim())+'</p></div>'
    +'<button type="button" class="flow-date-event-action" data-event-complete="'+h(b.id)+'" '+(pendingEventCompletions.has(b.id)?'disabled':'')+'>'+(pendingEventCompletions.has(b.id)?"처리 중":"완료")+'</button></div>').join("");
- const dateSchedule='<details class="flow-date-schedule"><summary>해당 날짜 공구 일정 '+dateBuys.length+'건</summary>'
+ const completedNotices=dateBuys.filter(b=>String(b.event||"").trim()&&!isEventNoticeOpen(b));
+ const completedNoticePanel=completedNotices.length?'<details class="flow-date-schedule" data-keep-open="completed-'+h(selectedDate)+'"><summary>완료한 공지 '+completedNotices.length+'건</summary>'+completedNotices.map(b=>'<div class="completed-notice-row"><div><strong>'+h(b.sellerName||"셀러 미확인")+'</strong><span>'+h(b.product||b.productName||"상품 미확인")+'</span><small>'+h(String(b.event).trim())+'</small></div><button type="button" class="mini-button" data-event-reopen="'+h(b.id)+'" '+(pendingEventCompletions.has(b.id)?'disabled':'')+'>다시 표시</button></div>').join("")+'</details>':"";
+ const dateSchedule='<details class="flow-date-schedule" data-keep-open="schedule-'+h(selectedDate)+'"><summary>해당 날짜 공구 일정 '+dateBuys.length+'건</summary>'
   +(dateBuys.length?dateBuys.map(b=>'<button type="button" class="flow-date-schedule-item" data-act="edit-buy" data-id="'+h(b.id)+'"><strong>'+h(b.sellerName||"셀러 미확인")+'</strong><span>'+h(b.product||b.productName||"상품 미확인")+'</span></button>').join(""):'<p class="flow-date-empty">등록된 공구 일정이 없습니다.</p>')+'</details>';
  const datePanel='<div class="flow-date-panel" tabindex="-1">'
   +'<button type="button" class="flow-date-back" data-calendar-return>캘린더로 돌아가기</button>'
   +'<div class="flow-date-header"><div><strong>'+h(calendarDateLabel(selectedDate))+'</strong>'
   +'<span>미완료 이벤트 '+selectedBuys.length+'건</span></div><button type="button" class="flow-date-add" data-calendar-add="'+h(selectedDate)+'">+ 공구 등록</button></div>'
-  +'<div class="flow-date-list dashboard-date-scroll" data-work-scroll-key="date-'+h(selectedDate)+'" tabindex="0" role="region" aria-label="셀러별 이벤트 공지 목록">'+(selectedRows||'<p class="flow-date-empty">선택한 날짜에 미완료 이벤트가 없습니다.</p>')+'</div>'+dateSchedule+'</div>';
+  +'<div class="flow-date-list dashboard-date-scroll" data-work-scroll-key="date-'+h(selectedDate)+'" tabindex="0" role="region" aria-label="셀러별 이벤트 공지 목록">'+(selectedRows||'<p class="flow-date-empty">선택한 날짜에 미완료 이벤트가 없습니다.</p>')+'</div>'+completedNoticePanel+dateSchedule+'</div>';
  const showDate=state.dashboardPanelMode==="date";
  const sideTabs='<div class="flow-side-tabs" role="group" aria-label="대시보드 오른쪽 보기">'
   +'<button type="button" data-dashboard-side="tasks" aria-pressed="'+(!showDate)+'" class="'+(!showDate?'selected':'')+'">오늘 업무 <span>'+tasks.length+'</span></button>'
@@ -1558,7 +1676,7 @@ function brandProductGroups(){
  brandGroupCache={index,groups:computed};
  return computed;
 }
-function brandProductModal(name){
+function brandProductModal(name,restore=null){
  const brand=brandProductGroups().find(b=>b.name===name);
  if(!brand)return notify("브랜드 정보를 찾지 못했습니다.");
  const rows=brand.products.sort((a,b)=>a.name.localeCompare(b.name,"ko-KR",{numeric:true})).map(group=>{
@@ -1577,11 +1695,14 @@ function brandProductModal(name){
   '<p class="panel-note">브랜드별 집계이며 과거 판매 구성과 원본 공구 데이터는 변경되지 않습니다.</p></div>';
  openModal("브랜드 상세",fields,async()=>{});
  const save=$("#modal-form button[type=submit]");if(save)save.classList.add("hidden");
- $("#modal-fields").querySelectorAll("[data-brand-family]").forEach(btn=>btn.addEventListener("click",()=>productFamilyModal(btn.dataset.brandFamily)));
- $("#modal-fields").querySelectorAll("[data-family-sellers]").forEach(btn=>btn.addEventListener("click",()=>showProductInsightSellers(btn.dataset.familySellers)));
+ $("#cancel-modal").textContent=modalBackStack.length?"이전 화면":"닫기";
+ restoreModalScroll(restore);
+ const child=open=>{const previous=modalScrollState();modalChild(open,()=>brandProductModal(name,previous));};
+ $("#modal-fields").querySelectorAll("[data-brand-family]").forEach(btn=>btn.addEventListener("click",()=>child(()=>productFamilyModal(btn.dataset.brandFamily))));
+ $("#modal-fields").querySelectorAll("[data-family-sellers]").forEach(btn=>btn.addEventListener("click",()=>child(()=>showProductInsightSellers(btn.dataset.familySellers))));
  $("#modal-fields").querySelectorAll("[data-brand-edit]").forEach(btn=>btn.addEventListener("click",()=>{
   const product=state.products.find(p=>p.id===btn.dataset.brandEdit);
-  if(product)productModal(product);
+  if(product)child(()=>productModal(product));
  }));
  $("#modal-fields").querySelectorAll("[data-brand-toggle]").forEach(btn=>btn.addEventListener("click",()=>{
   const group=productMasterGroups().find(g=>g.name===btn.dataset.brandToggle);
@@ -1594,7 +1715,7 @@ function productsPage(){
  const filtered=groups.filter(g=>{
   if(state.productStatus==="active"&&!g.active)return false;
   if(state.productStatus==="archived"&&g.active)return false;
-  return !q||g.searchText.includes(q);
+  return searchMatches(q,[g.searchText]);
  }).sort((a,b)=>{
   if(state.productSort==="frequency")return b.count-a.count||a.name.localeCompare(b.name,"ko-KR",{numeric:true});
   if(state.productSort==="sellers")return b.sellers.size-a.sellers.size||a.name.localeCompare(b.name,"ko-KR",{numeric:true});
@@ -1604,7 +1725,7 @@ function productsPage(){
  const countActive=groups.filter(g=>g.active).length;
  const countArchived=groups.length-countActive;
  const controls='<div class="product-toolbar"><input id="product-search" type="search" aria-label="상품명, 기존 표기, 브랜드 검색" placeholder="상품명, 기존 표기, 브랜드 검색" value="'+h(state.productSearch)+'"/>'+
- '<div class="product-filters">'+[["active","운영 상품 ("+countActive+")"],["archived","휴지통 ("+countArchived+")"],["all","전체 ("+groups.length+")"]]
+ (state.productSearch||state.productStatus!=="active"?'<button class="secondary" type="button" data-reset-filter="products">필터 초기화</button>':"")+'<div class="product-filters">'+[["active","운영 상품 ("+countActive+")"],["archived","휴지통 ("+countArchived+")"],["all","전체 ("+groups.length+")"]]
  .map(([key,label])=>'<button type="button" data-product-status="'+key+'" aria-pressed="'+(state.productStatus===key)+'" class="'+(state.productStatus===key?"selected":"")+'">'+label+'</button>').join("")+'</div></div>';
  const sortUi='<label class="ops-product-sort">정렬<select id="product-sort" aria-label="브랜드 목록 정렬">'
   +[["name","브랜드 이름순"],["frequency","공구 이력 많은순"],["sellers","진행 셀러 많은순"],["recent","최근 공구순"]]
@@ -1664,7 +1785,7 @@ function showProductInsightSellers(productName,asBrand=false,restore=null){
  openModal(asBrand?"브랜드 전체 진행 셀러":"상품 전체 진행 셀러",fields,async()=>{});
  const form=$("#modal-form"),save=form.querySelector('[type="submit"]');
  if(save)save.classList.add("hidden");
- $("#cancel-modal").textContent="닫기";
+ $("#cancel-modal").textContent=modalBackStack.length?"이전 화면":"닫기";
  if(restore?.origin?.isConnected)lastModalFocus=restore.origin;
  const input=$("#insight-seller-search"),count=$("#insight-seller-count"),out=$("#insight-seller-results");
  let filtered=data.list;
@@ -1677,13 +1798,13 @@ function showProductInsightSellers(productName,asBrand=false,restore=null){
     tableTop:tableScroll?.scrollTop||0,tableLeft:tableScroll?.scrollLeft||0,
     modalTop:$("#modal-fields").scrollTop, panelTop:$("#modal .modal-panel").scrollTop,
     sellerId:id,origin:lastModalFocus};
-   closeModal(false);
+   closeModal(false,false);
    openSellerPopup(id,()=>showProductInsightSellers(productName,asBrand,previous));
   }));
  };
  const draw=()=>{
   const q=input.value.trim().toLocaleLowerCase();
-  filtered=data.list.filter(x=>!q||[x.name,...x.names,x.instagram].join(" ").toLocaleLowerCase().includes(q));
+  filtered=data.list.filter(x=>searchMatches(q,[x.name,...x.names,x.instagram]));
   count.textContent=filtered.length+'명';
   const rows=filtered.map(x=>'<tr><td>'+(x.sellerId?'<button class="insight-product-link" type="button" data-act="view-seller" data-id="'+h(x.sellerId)+'">'+h(x.name)+'</button>':'<strong>'+h(x.name)+'</strong>')+
    (x.names.size>1?'<small class="seller-alias">'+h([...x.names].filter(n=>n!==x.name).join(" · "))+'</small>':"")+
@@ -1989,10 +2110,11 @@ async function copySellerKakaoInfo(id){
 let currentSellerPopupId=null;
 let sellerPopupReturnFocus=null;
 let sellerPopupReturnToList=null;
+let sellerPopupSnapshot=null;
 function closeSellerPopup(clearHash=true){
  const modal=$("#seller-detail-modal");
  if(modal)modal.classList.add("hidden");
- currentSellerPopupId=null;
+ currentSellerPopupId=null;sellerPopupSnapshot=null;
  document.body.classList.remove("seller-popup-open");
  if(clearHash)clearSellerLink();
  const origin=sellerPopupReturnFocus,returnToList=sellerPopupReturnToList;
@@ -2000,7 +2122,31 @@ function closeSellerPopup(clearHash=true){
  if(clearHash&&returnToList){returnToList();return;}
  if(clearHash&&origin?.isConnected)requestAnimationFrame(()=>origin.focus({preventScroll:true}));
 }
-function openSellerPopup(id,returnToList=null){
+function openSellerChild(open){
+ if(modalSaving||buyModalPending)return;
+ const id=currentSellerPopupId,returnToList=sellerPopupReturnToList,origin=sellerPopupReturnFocus;
+ const body=$("#seller-detail-modal-body"),scroll=body.scrollTop;
+ const active=document.activeElement,action=active?.dataset?.act,activeId=active?.dataset?.id;
+ const back=()=>{
+  if(!matchingSellerGroup(id)){if(returnToList)returnToList();return;}
+  openSellerPopup(id,returnToList);
+  sellerPopupReturnFocus=origin;
+  requestAnimationFrame(()=>{
+   if(currentSellerPopupId!==id)return;
+   body.scrollTop=scroll;
+   if(action){const button=[...body.querySelectorAll("[data-act]")].find(b=>b.dataset.act===action&&b.dataset.id===activeId);button?.focus({preventScroll:true});}
+  });
+ };
+ closeSellerPopup(false);
+ modalBackStack.push(back);
+ try{
+  open();
+  if($("#modal").classList.contains("hidden")){modalBackStack.pop();back();}
+ }catch(error){
+  modalBackStack.pop();if(!$("#modal").classList.contains("hidden"))closeModal(false,false);back();notify("화면을 열지 못했습니다: "+(error?.message||"다시 시도해주세요."));
+ }
+}
+function openSellerPopup(id,returnToList=null,keepPosition=false){
  const group=matchingSellerGroup(id);
  if(!group)return notify("셀러 정보를 찾을 수 없습니다.");
  state.selectedSellerId=group.selected.id;
@@ -2010,40 +2156,49 @@ function openSellerPopup(id,returnToList=null){
   sellerPopupReturnToList=returnToList;
  }
  const modal=$("#seller-detail-modal"),body=$("#seller-detail-modal-body");
+ const scroll=keepPosition?body.scrollTop:0;
+ const priorFocus=keepPosition&&body.contains(document.activeElement)?{...document.activeElement.dataset}:null;
+ sellerPopupSnapshot={sellers:state.sellers,buys:state.buys,activities:state.activities};
  $("#seller-detail-modal-title").textContent=group.selected.name+" · 셀러 정보";
  body.innerHTML=sellerDetailPage();
  modal.classList.remove("hidden");
  document.body.classList.add("seller-popup-open");
- body.scrollTop=0;
+ body.scrollTop=scroll;
  requestAnimationFrame(()=>{
-  if(!modal.classList.contains("hidden"))$("#seller-detail-modal-close")?.focus({preventScroll:true});
+  if(modal.classList.contains("hidden"))return;
+  body.scrollTop=scroll;
+  if(!keepPosition){$("#seller-detail-modal-close")?.focus({preventScroll:true});return;}
+  if(priorFocus&&Object.keys(priorFocus).length){
+   const candidate=[...body.querySelectorAll("button[data-act],button[data-seller-share],button[data-seller-excel],button[data-seller-proposal],button[data-seller-new-buy],button[data-nav]")].find(b=>Object.entries(priorFocus).every(([key,value])=>b.dataset[key]===value));
+   candidate?.focus({preventScroll:true});
+  }
  });
  // All actions work in place without navigating away from the seller list.
  body.querySelectorAll("[data-seller-share]").forEach(btn=>btn.addEventListener("click",()=>copySellerKakaoInfo(btn.dataset.sellerShare)));
  body.querySelectorAll("[data-seller-excel]").forEach(btn=>btn.addEventListener("click",()=>exportSellerTrades(btn.dataset.sellerExcel)));
  body.querySelectorAll("[data-seller-proposal]").forEach(btn=>btn.addEventListener("click",()=>{
-  const id=btn.dataset.sellerProposal;closeSellerPopup(false);sellerProposalModal(id);
+  const id=btn.dataset.sellerProposal;openSellerChild(()=>sellerProposalModal(id));
  }));
  body.querySelectorAll("[data-seller-new-buy]").forEach(btn=>btn.addEventListener("click",()=>{
   const sellerId=btn.dataset.sellerNewBuy;
-  closeSellerPopup(false);openBuyModalSafely(null,sellerId);
+  openSellerChild(()=>buyModal(null,sellerId));
  }));
  body.querySelectorAll("[data-act]").forEach(btn=>btn.addEventListener("click",()=>{
   const id=btn.dataset.id;
   if(btn.dataset.act==="edit-seller"){
    const seller=state.sellers.find(x=>x.id===id);
-   closeSellerPopup(false);if(seller)sellerModal(seller);
+   if(seller)openSellerChild(()=>sellerModal(seller));else notify("셀러 정보를 찾지 못했습니다.");
   }else if(btn.dataset.act==="contact"){
-   closeSellerPopup(false);activityModal(id);
+   openSellerChild(()=>activityModal(id));
   }else if(btn.dataset.act==="edit-buy"){
    const buy=state.buys.find(x=>x.id===id);
-   closeSellerPopup(false);if(buy)openBuyModalSafely(buy);
+   if(buy)openSellerChild(()=>buyModal(buy));else notify("공구 일정을 찾지 못했습니다.");
   }
  }));
  body.querySelectorAll("[data-nav]").forEach(btn=>btn.addEventListener("click",()=>closeSellerPopup()));
 }
 function restoreSellerLink(){
- if(!state.user)return false;
+ if(!state.user||!$("#modal").classList.contains("hidden")||modalBackStack.length)return false;
  const hash=window.location.hash;
  if(!hash.startsWith("#seller="))return false;
  let id="";
@@ -2122,9 +2277,13 @@ function sellerDetailPage(){
  const seller=group.selected;
  const buys=[...group.histories].sort((a,b)=>(b.startDate||"").localeCompare(a.startDate||""));
  const activities=state.activities.filter(a=>group.ids.has(a.sellerId)).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
- const completed=buys.filter(b=>b.status!=="취소"&&b.endDate&&b.endDate<todayLocal());
- const active=buys.filter(b=>b.status!=="취소"&&b.startDate<=todayLocal()&&b.endDate>=todayLocal());
- const upcoming=buys.filter(b=>b.status!=="취소"&&b.startDate>todayLocal());
+ const today=todayLocal();
+ const canceled=buys.filter(b=>scheduleStatus(b)==="취소");
+ const dated=buys.filter(b=>scheduleStatus(b)!=="취소"&&b.startDate&&b.endDate&&b.startDate<=b.endDate);
+ const completed=dated.filter(b=>b.endDate<today);
+ const active=dated.filter(b=>b.startDate<=today&&b.endDate>=today);
+ const upcoming=dated.filter(b=>b.startDate>today);
+ const other=buys.length-canceled.length-completed.length-active.length-upcoming.length;
  const latestEnd=buys.filter(b=>b.endDate&&b.endDate<todayLocal()&&b.status!=="취소").reduce((last,b)=>b.endDate>last?b.endDate:last,"");
  const recentBuy=buys.filter(b=>b.status!=="취소").sort((a,b)=>(b.endDate||"").localeCompare(a.endDate||""))[0];
  const followerCandidates=[
@@ -2140,7 +2299,7 @@ function sellerDetailPage(){
  const cycle=group.members.map(x=>Number(x.cycleDays)).find(n=>Number.isFinite(n)&&n>0);
  const nextContact=seller.nextContactDate||(latestActivity?.createdAt?.toDate&&cycle?
   datePlus(latestActivity.createdAt.toDate().toISOString().slice(0,10),cycle):"");
- const history=buys.map(b=>'<tr><td>'+h(b.product||b.productName||"-")+'</td><td>'+h(b.startDate||"-")+'</td><td>'+h(b.endDate||"-")+'</td><td>'+h(b.round||"-")+'</td><td>'+h(b.paymentWindow||"-")+'</td><td>'+h(b.settlementRequest||"-")+'</td><td>'+h(b.note||b.memo||"-")+'</td><td>'+h(b.event||"-")+'</td><td><button class="mini-button" data-act="edit-buy" data-id="'+h(b.id)+'">수정</button></td></tr>');
+ const history=buys.map(b=>'<tr><td>'+h(b.product||b.productName||"-")+'</td><td>'+h(b.startDate||"-")+'</td><td>'+h(b.endDate||"-")+'</td><td>'+scheduleStatusChip(scheduleStatus(b))+'</td><td>'+h(b.round||"-")+'</td><td>'+h(b.paymentWindow||"-")+'</td><td>'+h(b.settlementRequest||"-")+'</td><td>'+h(b.note||b.memo||"-")+'</td><td>'+h(b.event||"-")+'</td><td><button class="mini-button" data-act="edit-buy" data-id="'+h(b.id)+'">수정</button></td></tr>');
  const events=buys.filter(b=>String(b.event||"").trim()).map(b=>
   '<div class="seller-event-item"><div><strong>'+h(b.product||b.productName||"상품 미확인")+'</strong><span>'+h(b.startDate||"-")+' ~ '+h(b.endDate||"-")+'</span></div>'+
   '<p>'+h(b.event)+'</p><small>기존 공구 대장 이벤트 원문 · 계획 조건이며 실제 지급 결과는 별도 확인 필요</small></div>').join("");
@@ -2153,7 +2312,8 @@ function sellerDetailPage(){
   '<div class="seller-profile-stats">'+
   info("전체 공구",buys.length+'건')+info("완료 공구",completed.length+'건')+
   info("진행 중",active.length+'건')+info("예정",upcoming.length+'건')+
-  info("최근 종료일",h(latestEnd||"-"))+'</div>';
+  info("취소",canceled.length+'건')+info("최근 종료일",h(latestEnd||"-"))+'</div>'+
+  '<p class="seller-stats-note">기간 기준 집계'+(other?' · 일정 미확인 '+other+'건':'')+' · 전체 공구는 취소 포함</p>';
  const details='<div class="seller-profile-grid">'+
   info("인스타그램",instagram)+info("최근 기록된 팔로워",h(follower))+
   info("연락처",h(contact))+info("최근 진행 상품",h(recentBuy?.product||recentBuy?.productName||"-"))+
@@ -2176,7 +2336,7 @@ function sellerDetailPage(){
   '<button class="secondary" data-act="contact" data-id="'+h(seller.id)+'">+ 연락 기록</button></div></div>'+
   wrap("셀러 기본정보",summary+details)+
   wrap("전체 공구 이력 · "+buys.length+"건",'<p class="panel-description">기존 공구 기록을 날짜순으로 조회합니다. 원본 거래 내용은 유지됩니다.</p>'+
-   table(["상품","시작일","종료일","회차","결제창","정산","비고","이벤트","수정"],history))+
+   table(["상품","시작일","종료일","등록 상태","회차","결제창","정산","비고","이벤트","수정"],history))+
   wrap("이벤트 이력 · "+buys.filter(b=>String(b.event||"").trim()).length+"건",
    events||'<p class="panel-description">기록된 공구 이벤트가 없습니다.</p>')+
   wrap("연락 및 활동 이력 · "+activities.length+"건",table(["일시","연락 방식","내용","담당자","기록자"],logs));
@@ -2187,7 +2347,7 @@ function filteredSellerGroups(){
  const result=groups.filter(g=>{
   if(!search)return true;
   const s=g.selected;
-  return [g.names.join(" "),g.channel,g.contact,s.contact||"",...g.members.flatMap(x=>[x.instagramId,x.instagramUrl,x.channel,x.contact])].filter(Boolean).join(" ").toLocaleLowerCase().includes(search);
+  return searchMatches(search,[...g.names,g.channel,g.contact,s.contact,...g.members.flatMap(x=>[x.instagramId,x.instagramUrl,x.channel,x.contact])]);
  }).sort((a,b)=>a.selected.name.localeCompare(b.selected.name,"ko-KR",{numeric:true}));
  filteredSellerCache={groups,search,result};
  return result;
@@ -2258,7 +2418,7 @@ function sellersPage(){
   +tabOptions.map(([key,title])=>'<button type="button" data-seller-filter="'+key+'" aria-pressed="'+(state.sellerOperationFilter===key)+'" class="'+(state.sellerOperationFilter===key?"selected":"")+'">'+title+' <span>'+sellerOperationalGroups(key).length+'</span></button>').join("")
   +'</div>';
  const tools='<div class="seller-tools"><div class="seller-search"><input id="seller-search" type="search" aria-label="셀러명, 인스타그램, 연락처 검색" placeholder="셀러명, 인스타그램, 연락처 검색" value="'+h(state.search)+'"/></div>'
-  +'<span class="seller-results">'+groups.length+'명 조회</span><button class="secondary" type="button" data-export-sellers>조회 목록 CSV</button></div>';
+  +'<span class="seller-results">'+groups.length+'명 조회</span>'+(state.search||state.sellerOperationFilter!=="all"?'<button class="secondary" type="button" data-reset-filter="sellers">필터 초기화</button>':"")+'<button class="secondary" type="button" data-export-sellers>조회 목록 CSV</button></div>';
  const listControls='<div class="workspace-list-controls"><label>정렬<select id="seller-sort" aria-label="셀러 목록 정렬">'+
  [["name","셀러 이름순"],["frequency","공구 횟수순"],["recent","최근 종료일순"]].map(([key,label])=>'<option value="'+key+'" '+(state.sellerSort===key?'selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
  '<label>표시<select id="seller-page-size" aria-label="페이지당 셀러 표시 수">'+[25,50,100].map(n=>'<option value="'+n+'" '+(pageSize===n?'selected':'')+'>'+n+'명</option>').join("")+'</select></label></div>';
@@ -2276,7 +2436,7 @@ function schedulePage(){
  const base=weekScoped
   ?state.buys.filter(b=>b.startDate&&b.endDate&&b.startDate<=weekTo&&b.endDate>=weekFrom)
   :monthlyBuys();
- const searchMatch=b=>!search||[b.sellerName,b.product,b.productName,b.note,b.memo,b.event,b.round,b.settlementRequest,b.paymentWindow].join(" ").toLocaleLowerCase().includes(search);
+ const searchMatch=b=>searchMatches(search,[b.sellerName,b.product,b.productName,b.note,b.memo,b.event,b.round,b.settlementRequest,b.paymentWindow]);
  const searchable=base.filter(searchMatch);
  const matchesStatus=(b,key)=>key==="all"||(
   key==="active"?scheduleStatus(b)==="진행 중":
@@ -2299,7 +2459,7 @@ function schedulePage(){
   +'</div>';
  const toolbar='<div class="ops-schedule-toolbar"><div class="ops-schedule-toolbar-main">'
   +'<input id="month-search" type="search" aria-label="셀러, 상품 및 공구 기록 검색" placeholder="셀러명, 상품명, 비고, 이벤트 검색" value="'+h(state.monthSearch)+'"/>'
-  +tabs+'</div><div class="ops-schedule-filters" role="group" aria-label="공구 진행 상태 필터">'
+  +(state.monthSearch||state.scheduleStatusFilter!=="all"?'<button type="button" class="secondary" data-reset-filter="schedule">필터 초기화</button>':"")+tabs+'</div><div class="ops-schedule-filters" role="group" aria-label="공구 진행 상태 필터">'
   +statusKeys.map(([key,label])=>'<button type="button" data-schedule-status="'+key+'" class="'+(state.scheduleStatusFilter===key?"selected":"")+'" aria-pressed="'+(state.scheduleStatusFilter===key)+'"><span class="ops-status-label">'+label+'</span><strong class="ops-status-number">'+filterCount(key)+'</strong></button>').join("")
   +'</div></div>';
  const viewRows=sorted.map(b=>{
@@ -2320,12 +2480,18 @@ function schedulePage(){
  const calendarItems=state.buys.filter(b=>b.id&&b.startDate&&b.endDate&&
   searchMatch(b)&&
   matchesStatus(b,state.scheduleStatusFilter));
+ const selectedDay=calendarSelection();
+ const selectedRecords=calendarItems.filter(b=>b.startDate<=selectedDay&&b.endDate>=selectedDay)
+  .sort((a,b)=>String(a.sellerName||"").localeCompare(String(b.sellerName||""),"ko-KR"));
+ const dayPanel='<section class="schedule-day-panel" tabindex="-1"><button type="button" class="schedule-calendar-back" data-calendar-return>캘린더로 돌아가기</button><div class="schedule-day-head"><div><strong>'+h(calendarDateLabel(selectedDay))+'</strong><small>현재 검색 및 상태 조건 · '+selectedRecords.length+'건</small></div>'
+  +'<button type="button" class="primary" data-calendar-add="'+h(selectedDay)+'">+ 공구 등록</button></div>'
+  +'<div class="schedule-day-list" data-work-scroll-key="schedule-date-'+h(selectedDay)+'" tabindex="0">'+(selectedRecords.map(b=>'<div class="schedule-day-row"><div><strong>'+h(b.sellerName||"셀러 미확인")+'</strong><span>'+h(b.product||b.productName||"상품 미확인")+'</span><small>'+h(b.startDate)+' ~ '+h(b.endDate)+'</small>'+(String(b.event||"").trim()?'<p class="schedule-day-event"><strong>이벤트 기록</strong> '+h(String(b.event).trim())+'</p>':"")+'</div>'+scheduleStatusChip(scheduleStatus(b))+'<button type="button" class="mini-button" data-act="edit-buy" data-id="'+h(b.id)+'">상세·수정</button></div>').join("")||'<p class="empty">이 날짜에 조건에 맞는 공구 기록이 없습니다.</p>')+'</div></section>';
  const content=state.scheduleView==="calendar"?
   calendarModeControls()+
   '<p class="ops-schedule-note">'+(state.calendarMode==="month"?
-   '공구 막대는 시작일부터 종료일까지 이어집니다. 막대는 수정, 날짜는 공구 등록입니다.':
-   '기간 막대를 눌러 공구를 수정하고, 날짜를 눌러 공구를 등록할 수 있습니다.')+'</p>'+
-  monthGrid(calendarItems,{connected:true,weekOnly:state.calendarMode==="week",showCanceled:state.scheduleStatusFilter==="canceled"||state.scheduleStatusFilter==="all"}) :
+   '공구 막대는 시작일부터 종료일까지 이어집니다. 날짜를 누르면 해당일 일정을 확인합니다.':
+   '날짜를 눌러 일정을 확인하고 + 버튼으로 공구를 등록합니다.')+'</p>'+
+  monthGrid(calendarItems,{connected:true,weekOnly:state.calendarMode==="week",selectDates:true,showCanceled:state.scheduleStatusFilter==="canceled"||state.scheduleStatusFilter==="all"})+dayPanel :
   state.scheduleView==="detail"?
   table(["셀러명","상품","팔로워 수","시작일","종료일","정산 요청","결제창","셀러 구분","인스타그램","회차","비고","이벤트","상태","수정"],monthlyRows(sorted,true),{key:["schedule","detail",shownMonth(),state.monthSearch,state.scheduleStatusFilter,state.scheduleSort],label:"공구 상세 대장",empty:"조건에 맞는 공구가 없습니다."}):
   table(["셀러명","상품","공구 기간","진행 상태","오픈 준비","관리"],viewRows,{key:["schedule","list",shownMonth(),state.monthSearch,state.scheduleStatusFilter,state.scheduleSort],label:"공구 간편 목록",empty:"조건에 맞는 공구가 없습니다."});
@@ -2390,7 +2556,17 @@ function reminderPage(){
  const data=reminders(),today=todayLocal();
  const dueToday=data.filter(x=>x.due===today).length;
  const delayed=data.filter(x=>x.overdue>0).length;
- const cards=data.map(x=>{
+ const groupBySeller=new Map(sellerGroups().map(g=>[g.selected.id,g]));
+ const filtered=data.filter(x=>{
+  if(state.reminderFilter==="today"&&x.due!==today)return false;
+  if(state.reminderFilter==="delayed"&&x.overdue<=0)return false;
+  const group=groupBySeller.get(x.seller.id);
+  return searchMatches(state.reminderSearch,[x.seller.name,group?.channel,group?.contact,...(group?.names||[]),x.buy.product,x.buy.productName,x.due]);
+ });
+ const size=40,pages=Math.max(1,Math.ceil(filtered.length/size));
+ state.reminderPage=Math.min(pages,Math.max(1,state.reminderPage));
+ const offset=(state.reminderPage-1)*size;
+ const cards=filtered.slice(offset,offset+size).map(x=>{
   const expanded=state.expandedReminderId===x.seller.id;
   const list=reminderTemplates(x.seller,x.buy);
   const templates=expanded?'<div class="reminder-templates">'+list.map((t,index)=>
@@ -2398,11 +2574,13 @@ function reminderPage(){
    ).join("")+'</div>':"";
   return '<div class="reminder-item"><div class="row"><div class="reminder-copy"><div class="reminder-name-row"><button type="button" class="seller-name-link" data-act="view-seller" data-id="'+h(x.seller.id)+'">'+h(x.seller.name)+'</button><span class="status reminder-due '+(x.overdue>0?'is-overdue':'is-today')+'">'+(x.overdue>0?'지연 '+x.overdue+'일':'오늘 연락')+'</span></div><p>최근 공구 '+h(x.buy.product||x.buy.productName||"-")+' · 종료 '+h(x.buy.endDate||"-")+'</p><p class="reminder-date">연락 예정일 <strong>'+h(x.due)+'</strong></p></div><div class="actions"><button class="mini-button" type="button" data-act="templates" aria-expanded="'+expanded+'" data-id="'+h(x.seller.id)+'">'+(expanded?"문구 접기":"연락 문구")+'</button><button class="secondary" type="button" data-act="seller-proposal" data-id="'+h(x.seller.id)+'">공구 제안</button><button class="primary" type="button" data-act="complete-reminder" data-id="'+h(x.seller.id)+'">연락 완료</button></div></div>'+templates+'</div>';
  }).join("");
+ const filters='<div class="reminder-review-tools"><input id="reminder-search" type="search" aria-label="연락 대상 검색" placeholder="셀러명, 계정, 연락처 또는 상품명" value="'+h(state.reminderSearch)+'"/><div class="reminder-review-filters" role="group" aria-label="연락 상태">'+[["all","전체",data.length],["today","오늘 연락",dueToday],["delayed","연락 지연",delayed]].map(([key,label,count])=>'<button type="button" class="secondary '+(state.reminderFilter===key?"selected":"")+'" aria-pressed="'+(state.reminderFilter===key)+'" data-reminder-filter="'+key+'">'+label+' '+count+'</button>').join("")+'</div></div>';
+ const pagination='<div class="ops-activity-pagination"><span>'+(filtered.length?(offset+1)+'–'+Math.min(offset+size,filtered.length)+' / '+filtered.length+'건':'조회 결과 없음')+'</span><div><button type="button" class="secondary" data-reminder-page="-1" '+(state.reminderPage===1?'disabled':'')+'>이전</button><strong>'+state.reminderPage+' / '+pages+'</strong><button type="button" class="secondary" data-reminder-page="1" '+(state.reminderPage===pages?'disabled':'')+'>다음</button></div></div>';
  const completed=state.activities.filter(a=>a.type==="리마인드 완료").slice(0,15);
  const completedRows=completed.map(a=>'<tr><td>'+h(dt(a.createdAt))+'</td><td><strong>'+h(a.sellerName)+'</strong></td><td>'+h(a.channel||"-")+'</td><td>'+h(a.memo||"-")+'</td><td>'+h(a.actorName||"-")+'</td><td>'+h(a.nextFollowUpAt||"없음")+'</td></tr>');
  return '<div class="reminder-workspace"><div class="metrics reminder-metrics">'+metric("연락 필요",data.length,"미처리 알림")+metric("오늘 연락",dueToday,"오늘 예정")+metric("연락 지연",delayed,"예정일 경과")+'</div>'+wrap("미처리 알림 · "+data.length,
   '<p class="detail-note">문구를 복사해 카카오톡이나 DM으로 직접 전달한 뒤, 연락 방법과 내용을 기록하면 완료 처리됩니다. 미처리 알림은 계속 표시됩니다.</p>'
-  +(cards||'<div class="empty">현재 연락이 필요한 셀러가 없습니다.</div>'))
+  +filters+(cards||'<div class="empty">조건에 맞는 연락 대상이 없습니다.</div>')+pagination)
   +wrap("최근 완료 기록",'<p class="panel-description">연락 완료로 기록한 셀러와 처리 직원, 다음 연락 예정일을 확인할 수 있습니다.</p>'+table(["처리일시","셀러","연락방법","연락내용","처리직원","다음 연락일"],completedRows))+'</div>';
 }
 function activityPage(){
@@ -2411,7 +2589,7 @@ function activityPage(){
  const search=state.activitySearch.trim().toLocaleLowerCase();
  const matched=all.filter(a=>{
   if(state.activityType!=="all"&&String(a.type||"")!==state.activityType)return false;
-  return !search||[a.sellerName,a.type,a.memo,a.actorName,a.contactOwner,a.channel,a.product,a.proposedStartDate,a.proposedEndDate,a.nextFollowUpAt].join(" ").toLocaleLowerCase().includes(search);
+  return searchMatches(search,[a.sellerName,a.type,a.memo,a.actorName,a.contactOwner,a.channel,a.product,a.proposedStartDate,a.proposedEndDate,a.nextFollowUpAt]);
  }).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
  const pageSize=35,pageCount=Math.max(1,Math.ceil(matched.length/pageSize));
  state.activityPage=Math.min(pageCount,Math.max(1,state.activityPage));
@@ -2437,8 +2615,14 @@ function auditPage(){
  if(!canViewAudit())return wrap("접근 제한","<p>채희철 대표 계정만 변경 이력을 확인할 수 있습니다.</p>");
  const all=state.auditLogs||[];
  const kinds={sellers:"셀러",groupbuys:"공구 일정",products:"상품"};
- const rows=all.map(a=>'<tr><td>'+h(dt(a.createdAt))+'</td><td>'+h(a.actorName||"—")+'</td><td>'+h(kinds[a.auditKind]||a.auditKind)+'</td><td><strong>'+h(a.auditTarget||"—")+'</strong></td><td><span class="status">'+h(a.auditAction||"—")+'</span></td><td style="white-space:pre-wrap;min-width:220px">'+h(a.memo||"—")+'</td></tr>');
- return wrap("변경 이력 · "+all.length+"건",'<p class="panel-description">기능 적용 이후 등록·수정·삭제 이력을 최신순으로 확인합니다. 연락처 및 메모 등은 변경 여부만 기록합니다.</p>'+table(["일시","작업자","구분","대상","작업","변경 내용"],rows,{key:["audit"],label:"변경 이력",empty:"아직 기록된 변경 이력이 없습니다."}));
+ const filtered=all.filter(a=>(state.auditKind==="all"||a.auditKind===state.auditKind)&&searchMatches(state.auditSearch,[a.actorName,kinds[a.auditKind],a.auditTarget,a.auditAction,a.memo]));
+ const pageSize=40,pages=Math.max(1,Math.ceil(filtered.length/pageSize));
+ state.auditPage=Math.max(1,Math.min(state.auditPage,pages));
+ const start=(state.auditPage-1)*pageSize;
+ const rows=filtered.slice(start,start+pageSize).map(a=>'<tr><td>'+h(dt(a.createdAt))+'</td><td>'+h(a.actorName||"—")+'</td><td>'+h(kinds[a.auditKind]||a.auditKind)+'</td><td><strong>'+h(a.auditTarget||"—")+'</strong></td><td><span class="status">'+h(a.auditAction||"—")+'</span></td><td style="white-space:pre-wrap;min-width:220px">'+h(a.memo||"—")+'</td></tr>');
+ const toolbar='<div class="ops-activity-toolbar"><input id="audit-search" type="search" aria-label="변경 이력 검색" placeholder="대상, 작업자, 변경 내용 검색" value="'+h(state.auditSearch)+'"/><label>구분<select id="audit-kind"><option value="all">전체 구분</option>'+Object.entries(kinds).map(([key,label])=>'<option value="'+h(key)+'" '+(state.auditKind===key?'selected':'')+'>'+h(label)+'</option>').join("")+'</select></label><span>조회 '+filtered.length+' / '+all.length+'건</span></div>';
+ const pagination='<div class="ops-activity-pagination"><span>'+(filtered.length?(start+1)+'–'+Math.min(start+pageSize,filtered.length)+' / '+filtered.length+'건':'조회 결과 없음')+'</span><div><button class="secondary" type="button" data-audit-page="-1" '+(state.auditPage===1?'disabled':'')+'>이전</button><strong>'+state.auditPage+' / '+pages+'</strong><button class="secondary" type="button" data-audit-page="1" '+(state.auditPage===pages?'disabled':'')+'>다음</button></div></div>';
+ return wrap("변경 이력 · "+all.length+"건",'<p class="panel-description">기능 적용 이후 등록·수정·삭제 이력을 최신순으로 확인합니다. 연락처 및 메모 등은 변경 여부만 기록합니다.</p>'+toolbar+table(["일시","작업자","구분","대상","작업","변경 내용"],rows,{key:["audit",state.auditSearch,state.auditKind,state.auditPage],label:"변경 이력",empty:"조건에 맞는 변경 이력이 없습니다."})+pagination);
 }
 function importerPage(){
  if(state.demo||state.staff?.role!=="admin")return wrap("접근 제한","<p>관리자 계정만 백업과 데이터 복원을 사용할 수 있습니다.</p>");
@@ -2472,6 +2656,8 @@ function bindSearchInput(selector,stateKey){
   if(stateKey==="productSearch")state.productPage=1;
   if(stateKey==="insightSearch")state.insightPage=1;
    if(stateKey==="activitySearch")state.activityPage=1;
+  if(stateKey==="auditSearch")state.auditPage=1;
+  if(stateKey==="reminderSearch")state.reminderPage=1;
   return true;
  };
  const schedule=()=>{
@@ -2543,11 +2729,13 @@ function render(){
   +'<p>'+failedSources.map(([key])=>({users:"담당자",sellers:"셀러",products:"상품",groupbuys:"공구 일정",activities:"활동 기록"}[key]||key)).join(" · ")
   +' 정보를 확인할 수 없습니다. 네트워크와 접근 권한을 점검해주세요.</p></div>'
   +'<button type="button" id="data-retry-button" class="secondary">다시 시도</button></div>':"";
+ const oldOpen=new Set([...document.querySelectorAll("#page-body details[data-keep-open][open]")].map(el=>el.dataset.keepOpen));
  const oldCalendar=$("#page-body .cal-scroll[data-calendar-key]");
  const calendarKey=oldCalendar?.dataset.calendarKey,calendarLeft=oldCalendar?.scrollLeft||0;
  const oldWork=$("#page-body [data-work-scroll-key]"),workKey=oldWork?.dataset.workScrollKey,workTop=oldWork?.scrollTop||0;
  const oldTable=$("#page-body [data-table-scroll-key]"),tableKey=oldTable?.dataset.tableScrollKey,tableTop=oldTable?.scrollTop||0,tableLeft=oldTable?.scrollLeft||0;
  $("#page-body").innerHTML=errorBanner+view();
+ document.querySelectorAll("#page-body details[data-keep-open]").forEach(el=>{el.open=oldOpen.has(el.dataset.keepOpen);});
  if(searchFocus){
   const next=document.getElementById(searchFocus.id);
   if(next?.matches("#page-body input[type=search]")){next.focus({preventScroll:true});try{next.setSelectionRange(searchFocus.start,searchFocus.end);}catch{}}
@@ -2572,6 +2760,7 @@ function render(){
  if(currentSellerPopupId&&!$("#seller-detail-modal").classList.contains("hidden")){
   const group=matchingSellerGroup(currentSellerPopupId);
   if(!group)closeSellerPopup();
+  else if(sellerPopupSnapshot&&(sellerPopupSnapshot.sellers!==state.sellers||sellerPopupSnapshot.buys!==state.buys||sellerPopupSnapshot.activities!==state.activities))openSellerPopup(currentSellerPopupId,null,true);
  }
 
  if(state.page==="import"&&!state.demo&&state.staff?.role==="admin"){mountSeedImporter(db);mountBackupExport(db);}
@@ -2579,9 +2768,21 @@ function render(){
 
  $("#page-body").querySelectorAll("[data-move]").forEach(el=>el.addEventListener("click",()=>{if(el.dataset.move==="0"){state.selectedMonth=todayLocal().slice(0,7);state.calendarSelectedDate=null;state.weekStart=null;render();}else{state.weekStart=null;changeMonth(Number(el.dataset.move));}}));
  const monthInput=$("#selected-month");if(monthInput)monthInput.addEventListener("change",e=>{if(!validCalendarMonth(e.target.value)){e.target.value=shownMonth();return;}state.selectedMonth=e.target.value;state.calendarSelectedDate=null;state.weekStart=null;render();});
+ $("#page-body").querySelectorAll("[data-reset-filter]").forEach(button=>button.addEventListener("click",()=>{
+  if(button.dataset.resetFilter==="sellers"){state.search="";state.sellerOperationFilter="all";state.sellerPage=1;}
+  if(button.dataset.resetFilter==="schedule"){state.monthSearch="";state.scheduleStatusFilter="all";}
+  if(button.dataset.resetFilter==="products"){state.productSearch="";state.productStatus="active";state.productPage=1;}
+  render();
+ }));
  bindSearchInput("#month-search","monthSearch");
  bindSearchInput("#product-search","productSearch");
  bindSearchInput("#activity-search","activitySearch");
+ bindSearchInput("#audit-search","auditSearch");
+ bindSearchInput("#reminder-search","reminderSearch");
+ $("#page-body").querySelectorAll("[data-reminder-filter]").forEach(button=>button.addEventListener("click",()=>{state.reminderFilter=button.dataset.reminderFilter;state.reminderPage=1;render();}));
+ $("#page-body").querySelectorAll("[data-reminder-page]").forEach(button=>button.addEventListener("click",()=>{state.reminderPage+=Number(button.dataset.reminderPage);render();}));
+ $("#audit-kind")?.addEventListener("change",e=>{state.auditKind=e.target.value;state.auditPage=1;render();});
+ $("#page-body").querySelectorAll("[data-audit-page]").forEach(button=>button.addEventListener("click",()=>{state.auditPage+=Number(button.dataset.auditPage);render();}));
  $("#page-body").querySelectorAll("[data-seller-share]").forEach(btn=>btn.addEventListener("click",()=>copySellerKakaoInfo(btn.dataset.sellerShare)));
  $("#page-body").querySelectorAll("[data-seller-excel]").forEach(btn=>btn.addEventListener("click",()=>exportSellerTrades(btn.dataset.sellerExcel)));
  $("#page-body").querySelectorAll("[data-seller-proposal]").forEach(btn=>btn.addEventListener("click",()=>sellerProposalModal(btn.dataset.sellerProposal)));
@@ -2610,9 +2811,11 @@ function render(){
 
  $("#page-body").querySelectorAll("[data-calendar-mode]").forEach(el=>el.addEventListener("click",()=>{
   const next=el.dataset.calendarMode;
-  if(next==="week"&&state.calendarMode!=="week")state.weekStart=weekStartFor(shownMonth()===todayLocal().slice(0,7)?todayLocal():shownMonth()+"-01");
+  const selected=calendarSelection();
+  if(next==="week"&&state.calendarMode!=="week")state.weekStart=weekStartFor(selected);
+  if(next==="month"&&selected.slice(0,7)!==shownMonth()&&validCalendarMonth(selected.slice(0,7)))state.selectedMonth=selected.slice(0,7);
   state.calendarMode=next;
-  if(state.page==="dashboard")state.calendarSelectedDate=null;
+  state.calendarSelectedDate=selected;
   render();
  }));
  $("#page-body").querySelectorAll("[data-week-move]").forEach(el=>el.addEventListener("click",()=>weekNavigation(Number(el.dataset.weekMove))));
@@ -2624,7 +2827,9 @@ function render(){
   if(state.page==="dashboard")state.dashboardPanelMode="date";
   render();
   // On stacked mobile layouts, show the selected date immediately instead of leaving it below the calendar.
-  if(state.page==="dashboard"&&window.matchMedia?.("(max-width: 1200px)")?.matches){
+  if(state.page==="schedule"){
+   const panel=$("#page-body .schedule-day-panel");panel?.focus({preventScroll:true});panel?.scrollIntoView({block:"start",behavior:"instant"});
+  }else if(state.page==="dashboard"&&window.matchMedia?.("(max-width: 1200px)")?.matches){
    const panel=$("#page-body .flow-date-panel");
    panel?.focus({preventScroll:true});panel?.scrollIntoView({block:"start",behavior:"instant"});
   }else{
@@ -2632,12 +2837,13 @@ function render(){
   }
  }));
  $("#page-body [data-calendar-return]")?.addEventListener("click",()=>{
-  const date=state.calendarSelectedDate;
+  const date=calendarSelection();
   const button=[...document.querySelectorAll("[data-calendar-date]")].find(b=>b.dataset.calendarDate===date)||$("#page-body .cal-selected");
   if(button){button.focus({preventScroll:true});button.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});}
   else $("#page-body .ops-major-calendar")?.scrollIntoView({block:"start",behavior:"instant"});
  });
  $("#page-body").querySelectorAll("[data-event-complete]").forEach(el=>el.addEventListener("click",()=>completeEventNotice(el.dataset.eventComplete,el)));
+ $("#page-body").querySelectorAll("[data-event-reopen]").forEach(el=>el.addEventListener("click",()=>completeEventNotice(el.dataset.eventReopen,el,true)));
  $("#page-body").querySelectorAll("[data-calendar-add]").forEach(el=>el.addEventListener("click",()=>{
   const date=el.dataset.calendarAdd;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
